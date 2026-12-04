@@ -4,6 +4,7 @@ import type { Database } from '$lib/types/database';
 import {
 	assignImportDedupKeys,
 	detectMapping,
+	importRefusalReason,
 	invoiceClosingMonth,
 	resolveReferenceMonth,
 	type CsvSourceType,
@@ -61,6 +62,15 @@ function readSourceType(formData: FormData): CsvSourceType {
 	)
 		return raw;
 	return 'bank_account';
+}
+
+// An upload the import turns down (too large, a Wise statement, a CSV in
+// another currency); its message goes back to the person as is.
+class ImportRefusedError extends Error {}
+
+function refuseUnsupportedStatement(buffer: Buffer) {
+	const reason = importRefusalReason(buffer);
+	if (reason) throw new ImportRefusedError(reason);
 }
 
 const IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -256,6 +266,7 @@ async function resolveFileImport(
 			file.name
 		);
 	}
+	refuseUnsupportedStatement(buffer);
 	const resolved = await resolveImportMapping(buffer, sourceType);
 	return {
 		rows: resolved.rows,
@@ -281,7 +292,8 @@ async function resolveImportInput(
 	);
 
 	if (file && file.size > 0) {
-		if (uploadTooLarge(file)) throw new Error(UPLOAD_TOO_LARGE_MESSAGE);
+		if (uploadTooLarge(file))
+			throw new ImportRefusedError(UPLOAD_TOO_LARGE_MESSAGE);
 		return resolveFileImport(file, sourceType, referenceMonth);
 	}
 
@@ -291,6 +303,7 @@ async function resolveImportInput(
 		// mapping; anything else (text copied from an app or site) goes to LLM
 		// extraction.
 		if (detectMapping(buffer)) {
+			refuseUnsupportedStatement(buffer);
 			const resolved = await resolveImportMapping(buffer, sourceType);
 			if (resolved.rows.length > 0) {
 				return {
@@ -659,9 +672,8 @@ export const actions: Actions = {
 		try {
 			resolved = await resolveImportInput(formData, referenceMonth);
 		} catch (error) {
-			const message = (error as Error).message;
-			if (message === UPLOAD_TOO_LARGE_MESSAGE) {
-				return fail(400, { success: false, message });
+			if (error instanceof ImportRefusedError) {
+				return fail(400, { success: false, message: error.message });
 			}
 			throw error;
 		}

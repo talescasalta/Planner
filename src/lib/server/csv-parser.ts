@@ -74,6 +74,38 @@ function pickColumn(headers: string[], candidates: string[]): string | null {
 	return null;
 }
 
+export const WISE_STATEMENT_REFUSAL_MESSAGE =
+	'Este é um extrato da Wise. Ele não entra em Transações: importe-o em Investimentos → Exterior. Um bônus ou outra receita em dólar entra como lançamento manual, já convertido para reais.';
+export const FOREIGN_CURRENCY_REFUSAL_MESSAGE =
+	'Este extrato tem valores em outra moeda e as transações só aceitam reais. Importe o extrato da conta em reais ou lance o valor já convertido.';
+export const ZIP_REFUSAL_MESSAGE =
+	'Arquivos .zip não entram em Transações. Se for o extrato da Wise, importe-o em Investimentos → Exterior.';
+
+const CURRENCY_CANDIDATES = ['currency', 'moeda'];
+
+// A CSV the column mapping would otherwise read as a statement in reais, though
+// it is not one: the Wise statement has Date, Description and Amount columns
+// and its amounts are in the currency of the balance (USD, EUR…). Imported as
+// is, US$ 8.000 turns into R$ 8.000 under a Brazilian account.
+export function importRefusalReason(buffer: Buffer): string | null {
+	if (buffer[0] === 0x50 && buffer[1] === 0x4b) return ZIP_REFUSAL_MESSAGE;
+	const result = Papa.parse<Record<string, string>>(
+		buffer.toString('utf-8').replace(/^\uFEFF/, ''),
+		{ header: true, skipEmptyLines: true }
+	);
+	const headers = result.meta.fields ?? [];
+	if (headers.some((h) => h.trim().toLowerCase() === 'transferwise id')) {
+		return WISE_STATEMENT_REFUSAL_MESSAGE;
+	}
+	const currencyColumn = pickColumn(headers, CURRENCY_CANDIDATES);
+	if (!currencyColumn) return null;
+	const foreign = result.data.some((record) => {
+		const currency = record[currencyColumn]?.trim().toUpperCase();
+		return Boolean(currency) && currency !== 'BRL' && currency !== 'R$';
+	});
+	return foreign ? FOREIGN_CURRENCY_REFUSAL_MESSAGE : null;
+}
+
 export function detectMapping(buffer: Buffer): CsvColumnMapping | null {
 	const csvString = buffer.toString('utf-8');
 	const result = Papa.parse<Record<string, string>>(csvString, {

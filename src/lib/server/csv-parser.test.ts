@@ -3,12 +3,16 @@ import {
 	assignImportDedupKeys,
 	buildImportDedupKey,
 	detectMapping,
+	FOREIGN_CURRENCY_REFUSAL_MESSAGE,
+	importRefusalReason,
 	parseAmount,
 	parseCsvBuffer,
 	parseInstallment,
 	invoiceClosingMonth,
 	resolveReferenceMonth,
-	stripInstallmentMarker
+	stripInstallmentMarker,
+	WISE_STATEMENT_REFUSAL_MESSAGE,
+	ZIP_REFUSAL_MESSAGE
 } from './csv-parser';
 
 describe('resolveReferenceMonth', () => {
@@ -344,5 +348,43 @@ describe('invoiceClosingMonth', () => {
 		expect(
 			invoiceClosingMonth('bank_account', [{ date: '2026-08-26' }], '2026-09')
 		).toBe('2026-09');
+	});
+});
+
+describe('importRefusalReason', () => {
+	const wiseHeader =
+		'"TransferWise ID",Date,"Date Time",Amount,Currency,Description,"Payment Reference","Running Balance"';
+
+	it('refuses the Wise statement, whose amounts are not in reais', () => {
+		const csv = `${wiseHeader}\nTRANSFER-1,10-11-2026,"10-11-2026 10:00:00.000",1500.00,USD,"Received money",,1500.00`;
+		expect(importRefusalReason(Buffer.from(csv))).toBe(
+			WISE_STATEMENT_REFUSAL_MESSAGE
+		);
+		expect(importRefusalReason(Buffer.from(`\uFEFF${csv}`))).toBe(
+			WISE_STATEMENT_REFUSAL_MESSAGE
+		);
+	});
+
+	it('refuses any CSV with a row in another currency', () => {
+		const csv =
+			'Data,Descrição,Valor,Moeda\n01/11/2026,Café,10,BRL\n02/11/2026,Hotel,90,EUR';
+		expect(importRefusalReason(Buffer.from(csv))).toBe(
+			FOREIGN_CURRENCY_REFUSAL_MESSAGE
+		);
+	});
+
+	it('refuses a zip, which only the Wise import reads', () => {
+		expect(importRefusalReason(Buffer.from([0x50, 0x4b, 0x03, 0x04]))).toBe(
+			ZIP_REFUSAL_MESSAGE
+		);
+	});
+
+	it('accepts statements in reais', () => {
+		const nubank =
+			'Data,Valor,Identificador,Descrição\n03/11/2026,-50.00,abc,Pix enviado';
+		expect(importRefusalReason(Buffer.from(nubank))).toBeNull();
+		const withCurrency =
+			'date,title,amount,currency\n2026-11-03,Mercado,12.5,BRL';
+		expect(importRefusalReason(Buffer.from(withCurrency))).toBeNull();
 	});
 });
