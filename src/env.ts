@@ -1,15 +1,20 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
-
-const optional = (value: string | undefined) => value;
+import {
+	optionalOrigin,
+	optionalToken,
+	origin,
+	requiredKey,
+	signup
+} from './env-schema';
 
 export const variables = defineEnvVars({
-	PUBLIC_SUPABASE_URL: { public: true, static: true },
-	PUBLIC_SUPABASE_ANON_KEY: { public: true, static: true },
-	PUBLIC_APP_URL: { public: true, schema: optional },
-	SUPABASE_SECRET_KEY: { static: true },
-	CRON_SECRET: { schema: optional },
-	SIGNUP_ENABLED: { schema: optional },
-	OPENAI_API_KEY: { schema: optional },
-	OPENROUTER_API_KEY: { schema: optional },
-	LLM_MODEL: { schema: optional }
+	PUBLIC_SUPABASE_URL: { public: true, static: true, schema: origin },
+	PUBLIC_SUPABASE_ANON_KEY: { public: true, static: true, schema: requiredKey },
+	PUBLIC_APP_URL: { public: true, schema: optionalOrigin },
+	SUPABASE_SECRET_KEY: { static: true, schema: requiredKey },
+	CRON_SECRET: { schema: optionalToken },
+	SIGNUP_ENABLED: { schema: signup },
+	OPENAI_API_KEY: { schema: optionalToken },
+	OPENROUTER_API_KEY: { schema: optionalToken },
+	LLM_MODEL: { schema: optionalToken }
 });
