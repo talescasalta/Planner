@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { bearerMatches } from '$lib/server/request-guards';
 import { refreshInvestmentQuotes } from '$lib/server/investment-quotes';
 import { syncCdiRates } from '$lib/server/investment-cdi';

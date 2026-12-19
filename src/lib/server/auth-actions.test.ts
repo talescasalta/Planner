@@ -13,7 +13,11 @@ const { redirectMock, envMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('@sveltejs/kit', () => ({ redirect: redirectMock }));
-vi.mock('$env/dynamic/private', () => ({ env: envMock }));
+vi.mock('$app/env/private', () => ({
+	get SIGNUP_ENABLED() {
+		return envMock.SIGNUP_ENABLED;
+	}
+}));
 vi.mock('$lib/server/public-url', () => ({
 	publicUrl: (origin: string, path: string) => `${origin}${path}`
 }));

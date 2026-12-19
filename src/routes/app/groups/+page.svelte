@@ -728,7 +728,9 @@
 											>
 											<td class="px-3 py-2">
 												<a
-													href={resolve(`/app/transactions/${tx.id}`)}
+													href={resolve('/app/transactions/[id]', {
+														id: tx.id
+													})}
 													class="text-gray-900 hover:text-indigo-700"
 													>{tx.description}</a
 												>

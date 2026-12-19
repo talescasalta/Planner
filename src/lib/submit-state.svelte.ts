@@ -12,7 +12,7 @@
 // A custom SubmitFunction still runs; when it calls cancel() (for example
 // through ConfirmSubmit.guard) the form is not marked as pending.
 
-import type { SubmitFunction } from '@sveltejs/kit';
+import type { SubmitFunction } from '$app/forms';
 
 const DEFAULT_KEY = '';
 
