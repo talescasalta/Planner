@@ -20,7 +20,6 @@ vi.mock('$lib/server/household', () => ({
 vi.mock('$lib/server/access', () => ({
 	READABLE_ACCESS_EMBED: 'transaction_access!inner(user_id)',
 	filterByReadableAccess: <T>(query: T) => query,
-	getReadableTransactionIds: vi.fn(),
 	validateTransactionRelations: vi.fn()
 }));
 vi.mock('$lib/server/learning', () => ({

@@ -136,6 +136,77 @@ describe('computeCostBasis', () => {
 });
 
 describe('computeTaxReport', () => {
+	it('preserves stock losses through an exempt month before offsetting taxable gains', () => {
+		const sell = (date: string, quantity: number, value: number) =>
+			event({
+				event_date: date,
+				direction: 'debit',
+				event_type: 'Venda',
+				quantity,
+				total_value: value
+			});
+		const report = computeTaxReport(
+			[asset({ tax_bucket: 'acoes' })],
+			[
+				event({ quantity: 4000, total_value: 40000 }),
+				sell('2026-02-10', 1000, 8000),
+				sell('2026-03-10', 1000, 12000),
+				sell('2026-04-10', 2000, 25000)
+			]
+		);
+		expect(report.months[0].buckets.acoes).toMatchObject({
+			gain: -2000,
+			tax: 0
+		});
+		expect(report.months[1].buckets.acoes).toMatchObject({
+			exempt: true,
+			lossOffset: 0,
+			tax: 0
+		});
+		expect(report.months[2].buckets.acoes).toMatchObject({
+			exempt: false,
+			gain: 5000,
+			lossOffset: 2000,
+			taxableGain: 3000,
+			tax: 450
+		});
+		expect(report.carryforwardLosses.acoes).toBe(0);
+	});
+
+	it('applies the stock exemption threshold to combined sales across assets', () => {
+		const report = computeTaxReport(
+			[
+				asset({ tax_bucket: 'acoes' }),
+				asset({ id: 'a2', tax_bucket: 'acoes' })
+			],
+			[
+				event({ quantity: 100, total_value: 9000 }),
+				event({ asset_id: 'a2', quantity: 100, total_value: 9000 }),
+				event({
+					event_date: '2026-02-10',
+					direction: 'debit',
+					event_type: 'Venda',
+					quantity: 100,
+					total_value: 10001
+				}),
+				event({
+					asset_id: 'a2',
+					event_date: '2026-02-11',
+					direction: 'debit',
+					event_type: 'Venda',
+					quantity: 100,
+					total_value: 10000
+				})
+			]
+		);
+		expect(report.months[0].buckets.acoes).toMatchObject({
+			grossSales: 20001,
+			exempt: false,
+			gain: 2001
+		});
+		expect(report.months[0].taxDue).toBeCloseTo(300.15);
+	});
+
 	it('taxes FII gains at 20% with no exemption', () => {
 		const report = computeTaxReport(
 			[asset()],

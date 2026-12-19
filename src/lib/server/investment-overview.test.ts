@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/types/database';
 
 // This module reaches the CDI loader through its import chain, which builds
 // the admin client at load time. Stub it so the suite needs no credentials.
 vi.mock('$lib/server/supabase', () => ({ supabaseAdmin: { from: vi.fn() } }));
+vi.mock('./investment-cdi', () => ({ loadCdiRates: async () => [] }));
 import {
+	buildOverview,
+	loadOverviewRows,
 	lastQuoteDate,
 	lastSnapshotDate,
 	loadInvestmentRows,
@@ -189,6 +192,66 @@ const quote = (
 	source: string
 ): QuoteRow =>
 	({ asset_id: assetId, quote_date: date, price, source }) as QuoteRow;
+
+it('keeps the monthly summary equivalent with bounded per-asset prices and an independent full series', async () => {
+	const today = '2026-01-15';
+	const history = [
+		quote('a', '2025-09-01', 8, 'snapshot'),
+		quote('a', '2025-12-30', 10, 'snapshot'),
+		quote('a', '2026-01-03', 11, 'yahoo'),
+		quote('a', '2026-01-10', 12, 'snapshot'),
+		quote('a', '2026-01-20', 13, 'snapshot')
+	];
+	const requests: URL[] = [];
+	const db = createClient('https://fixture.invalid', 'fake', {
+		global: {
+			fetch: async (input) => {
+				const url = new URL(String(input));
+				requests.push(url);
+				if (url.searchParams.get('select')?.includes('opening:'))
+					return Response.json([
+						{
+							id: 'a',
+							opening: [history[1]],
+							closing: [history[3]],
+							latest: [history[4]],
+							market: [history[2]]
+						}
+					]);
+				if (url.pathname.endsWith('/investment_assets'))
+					return Response.json([{ id: 'a', owner_user_id: 'owner' }]);
+				if (url.pathname.endsWith('/investment_snapshots'))
+					return Response.json([snapshot('a', '2025-12-01', 3, 8)]);
+				if (url.pathname.endsWith('/investment_quotes'))
+					return Response.json(history);
+				return Response.json([]);
+			}
+		}
+	});
+	const compact = await loadOverviewRows(db, 'group', today);
+	expect(await loadOverviewRows(db, 'group', today)).toBe(compact);
+	expect(requests).toHaveLength(4);
+	const params = requests.find((u) =>
+		u.searchParams.has('opening.limit')
+	)!.searchParams;
+	for (const alias of ['opening', 'closing', 'latest', 'market']) {
+		expect(params.get(alias + '.limit')).toBe('1');
+		expect(params.get(alias + '.order')).toBe('quote_date.desc');
+		expect(params.get(alias + '.household_id')).toBe('eq.group');
+	}
+	expect(params.get('opening.quote_date')).toBe('lte.2025-12-31');
+	expect(params.get('closing.quote_date')).toBe('lte.' + today);
+	expect(params.get('market.source')).toBe('neq.snapshot');
+	const full = await loadInvestmentRows(db, 'group');
+	expect(full.quotes).toHaveLength(5);
+	expect(compact.quotes).toHaveLength(4);
+	const summary = await buildOverview(compact, today);
+	expect(summary).toMatchObject({
+		totalValue: 39,
+		lastQuoteDate: '2026-01-03'
+	});
+	expect(summary).toEqual(await buildOverview(full, today));
+});
 
 describe('valuePositions', () => {
 	it('values a holding at its freshest price', () => {

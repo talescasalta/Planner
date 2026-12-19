@@ -142,7 +142,7 @@ export function tesouroKeyFromProductName(
 // Streams the cumulative CSV (semicolon-separated, decimal comma, no quoted
 // fields) keeping only the freshest PU Venda per wanted bond — the file has
 // two decades of rows, so nothing is accumulated besides the matches.
-export async function fetchTesouroQuotes(
+async function fetchTesouroQuotes(
 	wantedKeys: Set<string>,
 	fetcher: typeof fetch = fetch
 ): Promise<Map<string, { price: number; date: string }>> {

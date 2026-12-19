@@ -101,7 +101,7 @@ const SOURCE_TYPE_HINTS: Record<CsvSourceType, string> = {
 		'extrato de vale refeição (benefício como Alelo, VR, Sodexo, Caju, Flash)'
 };
 
-export interface ChunkPart {
+interface ChunkPart {
 	index: number;
 	total: number;
 }

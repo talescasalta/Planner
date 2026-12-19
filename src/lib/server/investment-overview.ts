@@ -9,7 +9,11 @@ import {
 	type SnapshotRow
 } from '$lib/server/investment-positions';
 import { loadCdiRates } from '$lib/server/investment-cdi';
-import { monthReturn, recentMonths } from '$lib/server/investment-monthly';
+import {
+	monthReturn,
+	monthWindow,
+	recentMonths
+} from '$lib/server/investment-monthly';
 import type { TaxBucket } from '$lib/server/investment-assets';
 import { selectAllStrict } from '$lib/server/supabase-paging';
 
@@ -17,7 +21,7 @@ import { selectAllStrict } from '$lib/server/supabase-paging';
 // the user's own client so RLS stays the authority, and the derived numbers
 // the section header shows on every tab.
 
-export interface InvestmentAssetRow {
+interface InvestmentAssetRow {
 	id: string;
 	owner_user_id: string;
 	asset_class: string;
@@ -70,20 +74,84 @@ export function loadInvestmentRows(
 		});
 	if (assetIds) return fetchInvestmentRows(supabase, householdId, assetIds);
 
-	const perClient = inFlight.get(supabase) ?? new Map();
+	return sharedRows(supabase, householdId);
+}
+
+export function loadOverviewRows(
+	supabase: SupabaseClient<Database>,
+	householdId: string,
+	today: string
+) {
+	return sharedRows(supabase, householdId, today);
+}
+
+function sharedRows(
+	supabase: SupabaseClient<Database>,
+	householdId: string,
+	today?: string
+) {
+	const key = today ? householdId + ':' + today : householdId;
+	const perClient =
+		inFlight.get(supabase) ?? new Map<string, Promise<InvestmentRows>>();
 	inFlight.set(supabase, perClient);
-	const cached = perClient.get(householdId);
+	const cached = perClient.get(key);
 	if (cached) return cached;
 
-	const pending = fetchInvestmentRows(supabase, householdId);
-	perClient.set(householdId, pending);
+	const pending = fetchInvestmentRows(supabase, householdId, undefined, today);
+	perClient.set(key, pending);
 	return pending;
+}
+
+// The header needs two monthly closing prices, the current valuation and
+// the most recent market update. Each limit applies per asset, including
+// illiquid assets whose last quote predates the current month.
+async function overviewQuotes(
+	db: SupabaseClient<Database>,
+	householdId: string,
+	today: string
+) {
+	const { start, end } = monthWindow(today.slice(0, 7), today);
+	const aliases = ['opening', 'closing', 'latest', 'market'] as const;
+	const fields = aliases
+		.map(
+			(alias) => alias + ':investment_quotes(asset_id,quote_date,price,source)'
+		)
+		.join(',');
+	const rows = await selectAllStrict<unknown>(
+		'investment_quotes',
+		(from, to) => {
+			const query = db
+				.from('investment_assets')
+				.select('id,' + fields)
+				.eq('household_id', householdId)
+				.order('id')
+				.range(from, to)
+				.lte('opening.quote_date', start)
+				.lte('closing.quote_date', end)
+				.neq('market.source', 'snapshot');
+			for (const referencedTable of aliases) {
+				query
+					.eq(referencedTable + '.household_id', householdId)
+					.order('quote_date', { referencedTable, ascending: false })
+					.limit(1, { referencedTable });
+			}
+			return query;
+		}
+	);
+	return rows.flatMap((row) => {
+		const marks = row as Record<(typeof aliases)[number], QuoteRow[]>;
+		const unique = new Map<string, QuoteRow>();
+		for (const alias of aliases)
+			for (const quote of marks[alias]) unique.set(quote.quote_date, quote);
+		return [...unique.values()];
+	});
 }
 
 async function fetchInvestmentRows(
 	supabase: SupabaseClient<Database>,
 	householdId: string,
-	assetIds?: string[]
+	assetIds?: string[],
+	today?: string
 ): Promise<InvestmentRows> {
 	// Keep ordinary detail queries narrow without sending an oversized URL.
 	const boundedIds = assetIds && assetIds.length <= 100 ? assetIds : null;
@@ -117,15 +185,17 @@ async function fetchInvestmentRows(
 				.range(from, to);
 			return boundedIds ? query.in('asset_id', boundedIds) : query;
 		}),
-		selectAllStrict<QuoteRow>('investment_quotes', (from, to) => {
-			const query = supabase
-				.from('investment_quotes')
-				.select('asset_id, quote_date, price, source')
-				.eq('household_id', householdId)
-				.order('id')
-				.range(from, to);
-			return boundedIds ? query.in('asset_id', boundedIds) : query;
-		})
+		today
+			? overviewQuotes(supabase, householdId, today)
+			: selectAllStrict<QuoteRow>('investment_quotes', (from, to) => {
+					const query = supabase
+						.from('investment_quotes')
+						.select('asset_id, quote_date, price, source')
+						.eq('household_id', householdId)
+						.order('id')
+						.range(from, to);
+					return boundedIds ? query.in('asset_id', boundedIds) : query;
+				})
 	]).catch(() => {
 		throw new Error('Não foi possível carregar os investimentos.');
 	});

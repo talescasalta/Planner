@@ -13,9 +13,7 @@ import type {
 
 export type {
 	FutureInstallmentsSummary,
-	InstallmentMonth,
-	InstallmentSourceTransaction,
-	ProjectedInstallment
+	InstallmentSourceTransaction
 } from '$lib/types/installments';
 
 export function addMonths(month: string, delta: number): string {

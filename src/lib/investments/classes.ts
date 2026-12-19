@@ -14,7 +14,7 @@ export type AssetClass =
 	| 'exterior'
 	| 'outro';
 
-export const CLASS_LABELS: Record<AssetClass, string> = {
+const CLASS_LABELS: Record<AssetClass, string> = {
 	etf: 'ETFs',
 	fii: 'FIIs',
 	acao: 'Ações',

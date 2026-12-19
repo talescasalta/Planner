@@ -284,7 +284,7 @@ function priceOnOrBefore(
 // External cash flow of a single day, from the portfolio's point of view:
 // a purchase brings value in (+), a sale or an income payment takes it out (-).
 // Opposite sign to CashFlow, which is written from the investor's side.
-export function netFlowOn(events: EventRow[], date: string): number {
+function netFlowOn(events: EventRow[], date: string): number {
 	let flow = 0;
 	for (const event of events) {
 		if (event.event_date !== date || event.source === 'b3_negociacao') continue;

@@ -43,4 +43,3 @@ export const transactionSchema = z.object({
 export const transactionUpdateSchema = transactionSchema.partial();
 
 export type TransactionInput = z.infer<typeof transactionSchema>;
-export type TransactionUpdateInput = z.infer<typeof transactionUpdateSchema>;

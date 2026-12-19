@@ -22,7 +22,7 @@ import type { CdiRate } from '$lib/server/investment-returns';
 // that lands on a business day is carried by the rate of the business day
 // before it.
 
-export const BUSINESS_DAYS_PER_YEAR = 252;
+const BUSINESS_DAYS_PER_YEAR = 252;
 
 export interface CarryRate {
 	indexType: string;

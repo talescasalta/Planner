@@ -301,7 +301,7 @@ export interface MonthReturn {
 	cdiStale: boolean;
 }
 
-export interface AppliedPoint {
+interface AppliedPoint {
 	month: string;
 	applied: number; // capital put in and not yet taken out
 	gross: number; // what it is worth
@@ -398,7 +398,7 @@ export function appliedSeries(
 // decisions, so the last published rate is an excellent stand-in for the day
 // or two BCB has not published yet; a longer gap means the sync is broken,
 // and filling it would hide that.
-export const CDI_ESTIMATE_MAX_DAYS = 5;
+const CDI_ESTIMATE_MAX_DAYS = 5;
 
 // Extends the series through `through` with the last published rate, on
 // weekdays only (holidays are slightly over-counted until BCB catches up).
@@ -429,10 +429,7 @@ function hasWeekdayAfter(after: string, until: string): boolean {
 	return false;
 }
 
-export function lastCdiDate(
-	rates: CdiRate[],
-	window: PeriodWindow
-): string | null {
+function lastCdiDate(rates: CdiRate[], window: PeriodWindow): string | null {
 	let last: string | null = null;
 	for (const rate of rates) {
 		if (rate.date <= window.start || rate.date > window.end) continue;

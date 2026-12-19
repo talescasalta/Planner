@@ -1,12 +1,11 @@
-export type ClassificationMethod =
+type ClassificationMethod =
 	'manual' | 'rule' | 'llm' | 'system' | 'imported' | 'unknown';
-export type ReviewStatus = 'needs_review' | 'confirmed' | 'ignored';
-export type ImportStatus =
-	'uploaded' | 'parsed' | 'classified' | 'reviewed' | 'failed';
-export type PatternType =
+type ReviewStatus = 'needs_review' | 'confirmed' | 'ignored';
+
+type PatternType =
 	'merchant_contains' | 'description_contains' | 'exact_merchant' | 'regex';
-export type FinancialProfileType = 'individual' | 'shared';
-export type SplitMethod = 'income_proportional' | 'equal';
+type FinancialProfileType = 'individual' | 'shared';
+type SplitMethod = 'income_proportional' | 'equal';
 
 /**
  * - operating: consumption; credits are refunds that net against expenses.
@@ -27,10 +26,10 @@ export type FinancialFlowKind =
 	| 'investment_income'
 	| 'transfer'
 	| 'excluded';
-export type TransactionSourceType =
+type TransactionSourceType =
 	'credit_card' | 'bank_account' | 'vale_alimentacao' | 'vale_refeicao';
 
-export interface SuccessfulClassificationSuggestion {
+interface SuccessfulClassificationSuggestion {
 	type?: 'classification';
 	category: string;
 	subcategory?: string | null;
@@ -40,14 +39,14 @@ export interface SuccessfulClassificationSuggestion {
 	reason_code?: string;
 }
 
-export interface ErrorClassificationSuggestion {
+interface ErrorClassificationSuggestion {
 	type?: 'error';
 	error: string;
 	raw?: string;
 	message?: string;
 }
 
-export interface IgnoredClassificationSuggestion {
+interface IgnoredClassificationSuggestion {
 	type?: 'ignored';
 	ignored_reason: string;
 	reason_code?: string;
@@ -58,7 +57,7 @@ export interface IgnoredClassificationSuggestion {
 }
 
 /** A deposit recognized from the investments the household holds at B3. */
-export interface B3ClassificationSuggestion {
+interface B3ClassificationSuggestion {
 	type?: 'b3_match';
 	reason_code: 'b3_income_match' | 'b3_redemption_nearby';
 	event_date?: string;
@@ -66,7 +65,7 @@ export interface B3ClassificationSuggestion {
 }
 
 /** An import found the other side of a transfer between the household's own accounts. */
-export interface TransferPairClassificationSuggestion {
+interface TransferPairClassificationSuggestion {
 	type?: 'transfer_pair';
 	reason_code: 'transfer_pair';
 	pair_id: string;
@@ -81,16 +80,10 @@ export type ClassificationSuggestion =
 	| TransferPairClassificationSuggestion
 	| B3ClassificationSuggestion;
 
-export interface Profile {
+interface Profile {
 	id: string;
 	user_id: string;
 	display_name: string | null;
-	created_at: string;
-}
-
-export interface Household {
-	id: string;
-	name: string;
 	created_at: string;
 }
 
@@ -168,15 +161,6 @@ export interface Transaction {
 	classification_display_source?: 'saved' | 'suggestion' | 'empty';
 }
 
-export interface TransactionAccess {
-	id: string;
-	transaction_id: string;
-	user_id: string;
-	can_read: boolean;
-	can_edit: boolean;
-	created_at: string;
-}
-
 export interface ClassificationRule {
 	id: string;
 	household_id: string;
@@ -194,39 +178,4 @@ export interface ClassificationRule {
 	category?: Category | null;
 	subcategory?: Category | null;
 	owner_profile?: FinancialProfile | null;
-}
-
-export interface TransactionImport {
-	id: string;
-	household_id: string;
-	created_by_user_id: string;
-	source_filename: string;
-	source_type: TransactionSourceType | null;
-	status: ImportStatus;
-	row_count: number | null;
-	created_at: string;
-}
-
-export interface ClassificationJob {
-	id: string;
-	household_id: string;
-	created_by_user_id: string;
-	status: string;
-	model: string | null;
-	input_count: number | null;
-	success_count: number | null;
-	failed_count: number | null;
-	created_at: string;
-	finished_at: string | null;
-}
-
-export interface AuditEvent {
-	id: string;
-	household_id: string;
-	user_id: string | null;
-	event_type: string;
-	entity_type: string;
-	entity_id: string | null;
-	metadata: Record<string, unknown>;
-	created_at: string;
 }
