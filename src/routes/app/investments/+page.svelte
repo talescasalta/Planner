@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -217,7 +218,9 @@
 				<form
 					method="POST"
 					action="?/refresh_quotes"
-					use:enhance={submits.enhance({ key: 'refresh_quotes' })}
+					{@attach fromAction(enhance, () =>
+						submits.enhance({ key: 'refresh_quotes' })
+					)}
 				>
 					<button
 						type="submit"

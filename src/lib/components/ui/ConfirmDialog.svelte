@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { trapFocus } from '$lib/focus';
 	import Button from './Button.svelte';
 
@@ -47,7 +48,7 @@
 			onclick={onCancel}
 		></button>
 		<div
-			use:trapFocus
+			{@attach fromAction(trapFocus)}
 			role="alertdialog"
 			aria-modal="true"
 			aria-labelledby={titleId}

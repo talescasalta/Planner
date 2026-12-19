@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -246,7 +247,9 @@
 		<form
 			method="POST"
 			action="?/repair_access"
-			use:enhance={submits.enhance({ key: 'repair_access' })}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({ key: 'repair_access' })
+			)}
 		>
 			<TextButton
 				class="text-xs text-gray-500 underline hover:text-gray-900"
@@ -336,7 +339,7 @@
 	<form
 		method="POST"
 		action="?/preview"
-		use:enhance={submits.enhance({ key: 'preview' })}
+		{@attach fromAction(enhance, () => submits.enhance({ key: 'preview' }))}
 		aria-busy={submits.isPending('preview')}
 		onsubmit={() => rememberAccount(sourceType, accountName)}
 		enctype="multipart/form-data"
@@ -664,7 +667,7 @@
 			<form
 				method="POST"
 				action="?/confirm"
-				use:enhance={submits.enhance({ key: 'confirm' })}
+				{@attach fromAction(enhance, () => submits.enhance({ key: 'confirm' }))}
 				enctype="multipart/form-data"
 				class="pt-4"
 				aria-busy={isConfirming}

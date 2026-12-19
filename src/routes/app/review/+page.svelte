@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { dateShort, money } from '$lib/format';
 	import { enhance } from '$app/forms';
 	import TextButton from '$lib/components/ui/TextButton.svelte';
@@ -60,7 +61,7 @@
 			{#each transactions as tx (tx.id)}
 				<form
 					method="POST"
-					use:enhance={submits.enhance({ key: tx.id })}
+					{@attach fromAction(enhance, () => submits.enhance({ key: tx.id }))}
 					aria-busy={submits.isPending(tx.id)}
 					class="bg-surface p-4 rounded-lg shadow space-y-3"
 				>

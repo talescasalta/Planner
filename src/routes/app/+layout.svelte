@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -72,7 +73,7 @@
 	<form
 		method="POST"
 		action="/logout"
-		use:enhance={logoutSubmit.enhance()}
+		{@attach fromAction(enhance, () => logoutSubmit.enhance())}
 		class={classes}
 	>
 		<Button
@@ -104,8 +105,8 @@
 					</p>
 					<ul class="space-y-0.5">
 						{#each NAV_ITEMS.filter((item) => item.section === section.id) as item (item.href)}
-							{@const active = isActive(pathname, item.href)}
-							{@const Icon = item.icon}
+							{const active = $derived(isActive(pathname, item.href))}
+							{const Icon = $derived(item.icon)}
 							<li>
 								<a
 									href={resolve(item.href as '/app')}
@@ -146,7 +147,7 @@
 				aria-label="Navegação principal"
 			>
 				{#each dailyItems as item (item.href)}
-					{@const active = isActive(pathname, item.href)}
+					{const active = $derived(isActive(pathname, item.href))}
 					<a
 						href={resolve(item.href as '/app')}
 						aria-current={active ? 'page' : undefined}
@@ -181,8 +182,8 @@
 		aria-label="Navegação principal"
 	>
 		{#each BOTTOM_BAR_ITEMS as item (item.href)}
-			{@const active = isActive(pathname, item.href)}
-			{@const Icon = item.icon}
+			{const active = $derived(isActive(pathname, item.href))}
+			{const Icon = $derived(item.icon)}
 			<a
 				href={resolve(item.href as '/app')}
 				aria-current={active ? 'page' : undefined}
@@ -219,8 +220,8 @@
 		</p>
 		<ul class="divide-y divide-gray-100">
 			{#each NAV_ITEMS.filter((item) => item.section === section.id) as item (item.href)}
-				{@const active = isActive(pathname, item.href)}
-				{@const Icon = item.icon}
+				{const active = $derived(isActive(pathname, item.href))}
+				{const Icon = $derived(item.icon)}
 				<li>
 					<a
 						href={resolve(item.href as '/app')}

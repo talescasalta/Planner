@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '$app/forms';
 	import { Ban, Check, Undo2 } from 'lucide-svelte';
@@ -85,12 +86,12 @@
 			FALLBACK_BADGE}">{badge?.text ?? tx.review_status}</span
 	>
 	{#each keys as key (key)}
-		{@const item = ACTIONS[key]}
-		{@const Icon = item.icon}
+		{const item = $derived(ACTIONS[key])}
+		{const Icon = $derived(item.icon)}
 		<form
 			method="POST"
 			action={item.action}
-			use:enhance={() => enhanceFor(tx, item.next)}
+			{@attach fromAction(enhance, () => () => enhanceFor(tx, item.next))}
 			data-sveltekit-noscroll
 		>
 			<input type="hidden" name="transaction_id" value={tx.id} />

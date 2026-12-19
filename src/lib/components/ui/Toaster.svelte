@@ -22,7 +22,7 @@
 		>
 			<span>{item.message}</span>
 			{#if item.action}
-				{@const action = item.action}
+				{const action = $derived(item.action)}
 				<button
 					type="button"
 					class="shrink-0 font-medium text-primary hover:underline"

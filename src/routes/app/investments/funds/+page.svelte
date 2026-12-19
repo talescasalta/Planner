@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import type { PageData, ActionData } from './$types';
@@ -97,13 +98,15 @@
 			method="POST"
 			action="?/read_screenshot"
 			enctype="multipart/form-data"
-			use:enhance={submits.enhance({
-				key: 'read_screenshot',
-				submit:
-					() =>
-					async ({ update }) =>
-						update({ reset: false })
-			})}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({
+					key: 'read_screenshot',
+					submit:
+						() =>
+						async ({ update }) =>
+							update({ reset: false })
+				})
+			)}
 			class="mt-3 flex flex-wrap items-center gap-3"
 		>
 			<input
@@ -202,7 +205,7 @@
 		<form
 			method="POST"
 			action="?/add"
-			use:enhance={submits.enhance({ key: 'add' })}
+			{@attach fromAction(enhance, () => submits.enhance({ key: 'add' }))}
 			class="mt-3 grid gap-3 sm:grid-cols-2"
 		>
 			<label class="text-xs text-gray-600">
@@ -361,7 +364,9 @@
 									<form
 										method="POST"
 										action="?/remove"
-										use:enhance={submits.enhance({ key: `remove:${fund.id}` })}
+										{@attach fromAction(enhance, () =>
+											submits.enhance({ key: `remove:${fund.id}` })
+										)}
 									>
 										<input type="hidden" name="asset_id" value={fund.id} />
 										<TextButton
