@@ -1,3 +1,5 @@
+import { firstMonth, wealthHistory } from '$lib/server/investment-wealth';
+import type { WealthMonth } from '$lib/investments/wealth';
 import type { PageServerLoad } from './$types';
 import { brazilToday } from '$lib/server/brazil-date';
 import { getUserHouseholdId } from '$lib/server/household';
@@ -111,6 +113,8 @@ export const load: PageServerLoad = async ({
 	locals: { supabase, safeGetSession }
 }) => {
 	const empty = {
+		wealth: [] as WealthMonth[],
+		personalWealth: [] as WealthMonth[],
 		performance: {
 			sinceInception: null,
 			curve: [] as { date: string; portfolioIndex: number; cdiIndex: number }[],
@@ -151,7 +155,11 @@ export const load: PageServerLoad = async ({
 	const months = recentMonths(today, HOW_MANY_MONTHS);
 	const years = recentYears(today, firstYear).slice(0, YEARS_SHOWN);
 	const oldest = yearWindow(years.at(-1)!, today).start;
-	const rates = await loadCdiRates(oldest, today);
+	const earliest = monthWindow(firstMonth(rows, today), today).start;
+	const rates = await loadCdiRates(
+		earliest < oldest ? earliest : oldest,
+		today
+	);
 
 	const positions = valuePositions(rows).filter(
 		(position) => position.value > 0
@@ -193,6 +201,10 @@ export const load: PageServerLoad = async ({
 	}
 
 	return {
+		wealth: wealthHistory(rows, today, rates),
+		personalWealth: assets.some((a) => a.owner_user_id !== user.id)
+			? wealthHistory(rows, today, rates, user.id)
+			: [],
 		performance: await buildPerformance(rows, positions, today),
 		// Passive income by month, with maturity payouts kept apart from the
 		// recurring series (see monthlyPassiveIncome).

@@ -273,6 +273,11 @@
 				<p class="mt-1 text-2xl font-semibold text-gray-900">
 					{brl(total)}
 				</p>
+				<a
+					class="mt-2 inline-block text-sm font-medium text-primary hover:underline"
+					href="{resolve('/app/investments/returns')}?view=evolucao"
+					>Ver evolução patrimonial →</a
+				>
 				{#if unpricedValue > 0}
 					<p class="mt-1 text-[11px] text-gray-500">
 						{brl(unpricedValue)} sem cotação pública, no último valor da B3.
