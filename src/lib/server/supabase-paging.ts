@@ -23,12 +23,11 @@ interface PageResult<T> {
 
 type PageFetch<T> = (from: number, to: number) => PromiseLike<PageResult<T>>;
 
-// Walks the ranges in order. Rows from pages before a failed one are kept and
-// everything after it is dropped, exactly as the one-by-one walk did; what
-// happens next is up to `onError`.
-async function readPages<T>(
-	page: PageFetch<T>,
-	onError: (error: { message: string }) => void
+// Always order by a unique key before applying ranges. A failed page must
+// never produce a partial history or a misleading financial total.
+export async function selectAllStrict<T>(
+	label: string,
+	page: PageFetch<T>
 ): Promise<T[]> {
 	const rows: T[] = [];
 	let from = 0;
@@ -42,47 +41,18 @@ async function readPages<T>(
 			offsets.map((offset) => page(offset, offset + SUPABASE_PAGE_SIZE - 1))
 		);
 		for (const { data, error } of results) {
-			if (error) {
-				onError(error);
-				return rows;
+			if (error || !data) {
+				console.error(
+					'[supabase] leitura paginada de ' + label + ' falhou',
+					error
+				);
+				throw new Error('Não foi possível carregar ' + label + '.');
 			}
-			const batch = data ?? [];
+			const batch = data;
 			rows.push(...batch);
 			if (batch.length < SUPABASE_PAGE_SIZE) return rows;
 		}
 		from += batchSize * SUPABASE_PAGE_SIZE;
 		batchSize = PARALLEL_PAGES;
 	}
-}
-
-/**
- * Reads every row of a query by walking `.range()` until a short page arrives.
- *
- * The query MUST carry a stable `.order(...)` on something unique — the
- * primary key is always safe — because ranges over an unordered result can
- * repeat or skip rows between calls.
- */
-export function selectAll<T>(label: string, page: PageFetch<T>): Promise<T[]> {
-	return readPages(page, (error) => {
-		// Returning a short read silently is the very failure this module
-		// exists to prevent, so say so where it can be seen.
-		console.error(`[supabase] leitura paginada de ${label} falhou`, error);
-	});
-}
-
-/**
- * Strict counterpart for financial totals. A failed middle page must never be
- * rendered as a complete history or total, so callers receive an error and
- * can show a load failure instead of partial data.
- */
-export function selectAllStrict<T>(
-	label: string,
-	page: PageFetch<T>
-): Promise<T[]> {
-	return readPages(page, (error) => {
-		console.error('[supabase] leitura paginada de ' + label + ' falhou', error);
-		throw new Error(
-			'Não foi possível carregar ' + label + ': ' + error.message
-		);
-	});
 }

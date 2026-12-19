@@ -39,6 +39,12 @@ class Query {
 	lte() {
 		return this;
 	}
+	order() {
+		return this;
+	}
+	range() {
+		return this;
+	}
 	maybeSingle() {
 		return Promise.resolve(this.result);
 	}

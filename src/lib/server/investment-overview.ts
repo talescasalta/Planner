@@ -11,7 +11,7 @@ import {
 import { loadCdiRates } from '$lib/server/investment-cdi';
 import { monthReturn, recentMonths } from '$lib/server/investment-monthly';
 import type { TaxBucket } from '$lib/server/investment-assets';
-import { selectAll } from '$lib/server/supabase-paging';
+import { selectAllStrict } from '$lib/server/supabase-paging';
 
 // The four tables every investment view reads, loaded once per request with
 // the user's own client so RLS stays the authority, and the derived numbers
@@ -61,6 +61,13 @@ export function loadInvestmentRows(
 	assetIds?: string[]
 ): Promise<InvestmentRows> {
 	// Only the whole-household read is shared; a by-id read is a different set.
+	if (assetIds?.length === 0)
+		return Promise.resolve({
+			assets: [],
+			snapshots: [],
+			events: [],
+			quotes: []
+		});
 	if (assetIds) return fetchInvestmentRows(supabase, householdId, assetIds);
 
 	const perClient = inFlight.get(supabase) ?? new Map();
@@ -78,10 +85,12 @@ async function fetchInvestmentRows(
 	householdId: string,
 	assetIds?: string[]
 ): Promise<InvestmentRows> {
+	// Keep ordinary detail queries narrow without sending an oversized URL.
+	const boundedIds = assetIds && assetIds.length <= 100 ? assetIds : null;
 	// Every table is read in full and ordered by its primary key, which is what
 	// keeps the paged ranges from repeating or skipping rows.
 	const [assets, snapshots, events, quotes] = await Promise.all([
-		selectAll<InvestmentAssetRow>('investment_assets', (from, to) =>
+		selectAllStrict<InvestmentAssetRow>('investment_assets', (from, to) =>
 			supabase
 				.from('investment_assets')
 				.select(ASSET_COLUMNS)
@@ -89,7 +98,7 @@ async function fetchInvestmentRows(
 				.order('id')
 				.range(from, to)
 		),
-		selectAll<SnapshotRow>('investment_snapshots', (from, to) =>
+		selectAllStrict<SnapshotRow>('investment_snapshots', (from, to) =>
 			supabase
 				.from('investment_snapshots')
 				.select('asset_id, snapshot_date, quantity, close_price, net_value')
@@ -97,7 +106,7 @@ async function fetchInvestmentRows(
 				.order('id')
 				.range(from, to)
 		),
-		selectAll<EventRow>('investment_events', (from, to) => {
+		selectAllStrict<EventRow>('investment_events', (from, to) => {
 			const query = supabase
 				.from('investment_events')
 				.select(
@@ -106,18 +115,20 @@ async function fetchInvestmentRows(
 				.eq('household_id', householdId)
 				.order('id')
 				.range(from, to);
-			return assetIds ? query.in('asset_id', assetIds) : query;
+			return boundedIds ? query.in('asset_id', boundedIds) : query;
 		}),
-		selectAll<QuoteRow>('investment_quotes', (from, to) => {
+		selectAllStrict<QuoteRow>('investment_quotes', (from, to) => {
 			const query = supabase
 				.from('investment_quotes')
 				.select('asset_id, quote_date, price, source')
 				.eq('household_id', householdId)
 				.order('id')
 				.range(from, to);
-			return assetIds ? query.in('asset_id', assetIds) : query;
+			return boundedIds ? query.in('asset_id', boundedIds) : query;
 		})
-	]);
+	]).catch(() => {
+		throw new Error('Não foi possível carregar os investimentos.');
+	});
 
 	// Closing a ghost position needs every posição date of its owner, so assets
 	// and snapshots are read whole even for a by-id request, and narrowed here.
@@ -130,8 +141,8 @@ async function fetchInvestmentRows(
 	return {
 		assets: assets.filter((asset) => wanted.has(asset.id)),
 		snapshots: closed.filter((snapshot) => wanted.has(snapshot.asset_id)),
-		events,
-		quotes
+		events: events.filter((event) => wanted.has(event.asset_id)),
+		quotes: quotes.filter((quote) => wanted.has(quote.asset_id))
 	};
 }
 

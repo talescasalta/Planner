@@ -1,11 +1,11 @@
 import type { PageServerLoad, Actions } from './$types';
-import { fail } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { getUserHouseholdId } from '$lib/server/household';
 import { supabaseAdmin } from '$lib/server/supabase';
 import { computeTaxReport, type TaxAssetRow } from '$lib/server/investment-tax';
 import type { EventRow } from '$lib/server/investment-positions';
 import { isIsoDate, isIsoMonth } from '$lib/server/request-guards';
-import { selectAll } from '$lib/server/supabase-paging';
+import { selectAllStrict } from '$lib/server/supabase-paging';
 
 // IR é apurado por CPF: cada usuário vê e calcula apenas a própria apuração
 // (ativos cujo owner_user_id é o seu), ainda que o household compartilhe a
@@ -33,35 +33,45 @@ export const load: PageServerLoad = async ({
 	const householdId = await getUserHouseholdId(supabase, user.id);
 	if (!householdId) return empty;
 
-	const { data: assetRows } = await supabase
-		.from('investment_assets')
-		.select(
-			'id, owner_user_id, product_key, ticker, name, tax_bucket, override_quantity, override_total_cost, override_date'
-		)
-		.eq('household_id', householdId)
-		.eq('owner_user_id', user.id);
-	const assets = (assetRows ?? []) as OwnedAsset[];
+	const assets = await selectAllStrict<OwnedAsset>(
+		'investment_assets',
+		(from, to) =>
+			supabase
+				.from('investment_assets')
+				.select(
+					'id, owner_user_id, product_key, ticker, name, tax_bucket, override_quantity, override_total_cost, override_date'
+				)
+				.eq('household_id', householdId)
+				.eq('owner_user_id', user.id)
+				.order('id')
+				.range(from, to)
+	).catch(() => error(500, 'Não foi possível carregar a apuração de IR.'));
 	if (assets.length === 0) return empty;
 
-	const assetIds = assets.map((asset) => asset.id);
-	const [eventRows, { data: darfRows }] = await Promise.all([
-		selectAll<EventRow>('investment_events', (from, to) =>
+	const [eventRows, darfRows] = await Promise.all([
+		selectAllStrict<EventRow>('investment_events', (from, to) =>
 			supabase
 				.from('investment_events')
 				.select(
-					'asset_id, event_date, event_type, direction, quantity, unit_price, total_value, source'
+					'asset_id, event_date, event_type, direction, quantity, unit_price, total_value, source, investment_assets!inner(owner_user_id)'
 				)
 				.eq('household_id', householdId)
-				.in('asset_id', assetIds)
+				.eq('investment_assets.owner_user_id', user.id)
 				.order('id')
 				.range(from, to)
 		),
-		supabase
-			.from('investment_darf_status')
-			.select('reference_month, paid, paid_at, amount_paid')
-			.eq('household_id', householdId)
-			.eq('owner_user_id', user.id)
-	]);
+		selectAllStrict<{ reference_month: string; paid: boolean }>(
+			'investment_darf_status',
+			(from, to) =>
+				supabase
+					.from('investment_darf_status')
+					.select('reference_month, paid')
+					.eq('household_id', householdId)
+					.eq('owner_user_id', user.id)
+					.order('reference_month')
+					.range(from, to)
+		)
+	]).catch(() => error(500, 'Não foi possível carregar a apuração de IR.'));
 
 	const report = computeTaxReport(assets, eventRows);
 	const labelByAsset = new Map(
@@ -83,9 +93,9 @@ export const load: PageServerLoad = async ({
 			override_total_cost: asset.override_total_cost,
 			override_date: asset.override_date
 		})),
-		darfStatus: (darfRows ?? []).map((row) => ({
-			reference_month: (row.reference_month as string).slice(0, 7),
-			paid: row.paid as boolean
+		darfStatus: darfRows.map((row) => ({
+			reference_month: row.reference_month.slice(0, 7),
+			paid: row.paid
 		}))
 	};
 };

@@ -6,6 +6,7 @@ import {
 } from '$lib/server/financial-treatment';
 import { mentionsOwnName } from './own-names';
 import { shiftIsoDate } from './import-duplicates';
+import { selectAllStrict } from './supabase-paging';
 
 // A Pix between two accounts of the household shows up on both statements,
 // with the same amount and opposite sign. It is only called a transfer when one
@@ -128,11 +129,12 @@ async function loadOwnNames(
 	db: SupabaseClient<Database>,
 	householdId: string
 ): Promise<string[]> {
-	const { data } = await db
+	const { data, error } = await db
 		.from('households')
 		.select('own_account_names')
 		.eq('id', householdId)
 		.maybeSingle();
+	if (error) throw new Error(error.message);
 	return (data?.own_account_names ?? []) as string[];
 }
 
@@ -141,43 +143,48 @@ async function loadPairContext(
 	householdId: string,
 	insertedIds: string[]
 ) {
-	const { data: insertedRows, error } = await db
-		.from('transactions')
-		.select(TRANSFER_COLUMNS)
-		.eq('household_id', householdId)
-		.neq('review_status', 'ignored')
-		.in('id', insertedIds);
-	if (error) throw new Error(error.message);
-	const dates = (insertedRows ?? []).map((row: TransferRow) => row.date).sort();
-	if (dates.length === 0) return null;
-	const [candidates, categories] = await Promise.all([
-		db
+	const insertedRows: TransferRow[] = [];
+	const uniqueIds = [...new Set(insertedIds)];
+	for (let start = 0; start < uniqueIds.length; start += 100) {
+		const { data, error } = await db
 			.from('transactions')
 			.select(TRANSFER_COLUMNS)
 			.eq('household_id', householdId)
 			.neq('review_status', 'ignored')
-			.not('source_name', 'is', null)
-			.gte('date', shiftIsoDate(dates[0], -MAX_PAIR_DAYS))
-			.lte('date', shiftIsoDate(dates[dates.length - 1], MAX_PAIR_DAYS)),
-		db
-			.from('categories')
-			.select('id, name, parent_id, financial_treatment')
-			.eq('household_id', householdId)
+			.in('id', uniqueIds.slice(start, start + 100));
+		if (error) throw new Error(error.message);
+		insertedRows.push(...((data ?? []) as TransferRow[]));
+	}
+	const dates = insertedRows.map((row) => row.date).sort();
+	if (dates.length === 0) return null;
+	const [candidates, categories] = await Promise.all([
+		selectAllStrict<TransferRow>('transfer candidates', (from, to) =>
+			db
+				.from('transactions')
+				.select(TRANSFER_COLUMNS)
+				.eq('household_id', householdId)
+				.neq('review_status', 'ignored')
+				.not('source_name', 'is', null)
+				.gte('date', shiftIsoDate(dates[0], -MAX_PAIR_DAYS))
+				.lte('date', shiftIsoDate(dates[dates.length - 1], MAX_PAIR_DAYS))
+				.order('id')
+				.range(from, to)
+		),
+		selectAllStrict<FinancialCategory>('transfer categories', (from, to) =>
+			db
+				.from('categories')
+				.select('id, name, parent_id, financial_treatment')
+				.eq('household_id', householdId)
+				.order('id')
+				.range(from, to)
+		)
 	]);
-	if (candidates.error) throw new Error(candidates.error.message);
 	const categoryMap = new Map<string, FinancialCategory>(
-		(categories.data ?? []).map((category: FinancialCategory) => [
-			category.id,
-			category
-		])
+		categories.map((category: FinancialCategory) => [category.id, category])
 	);
 	return {
-		inserted: (insertedRows as TransferRow[]).map((row) =>
-			toPairRow(row, categoryMap)
-		),
-		candidates: ((candidates.data ?? []) as TransferRow[]).map((row) =>
-			toPairRow(row, categoryMap)
-		)
+		inserted: insertedRows.map((row) => toPairRow(row, categoryMap)),
+		candidates: candidates.map((row) => toPairRow(row, categoryMap))
 	};
 }
 

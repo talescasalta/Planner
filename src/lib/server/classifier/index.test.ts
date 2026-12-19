@@ -116,6 +116,14 @@ beforeEach(() => {
 });
 
 describe('classifyTransactions', () => {
+	it('does not treat a failed transaction read as an empty import', async () => {
+		const error = { message: 'timeout' };
+		const client = { from: () => new QueryMock({ error }) };
+		await expect(
+			classifyTransactions(client as never, 'home', ['tx'], 'user')
+		).rejects.toEqual(error);
+	});
+
 	it('does not query or update when no transaction was selected', async () => {
 		await expect(
 			classifyTransactions(supabaseForQueries([]), 'household-a', [], 'user-a')
@@ -418,7 +426,9 @@ describe('classifyTransactions', () => {
 				['tx-a'],
 				'user-a'
 			)
-		).resolves.toEqual([{ id: 'tx-a', method: 'llm', needs_review: true }]);
+		).resolves.toEqual([
+			{ id: 'tx-a', method: 'llm', needs_review: true, failed: true }
+		]);
 
 		expect(mockedRpc).toHaveBeenCalledWith(
 			'apply_transaction_classification_updates',
@@ -516,7 +526,9 @@ describe('classifyTransactions', () => {
 				['tx-a'],
 				'user-a'
 			)
-		).resolves.toEqual([{ id: 'tx-a', method: 'llm', needs_review: true }]);
+		).resolves.toEqual([
+			{ id: 'tx-a', method: 'llm', needs_review: true, failed: true }
+		]);
 
 		expect(mockedRpc).toHaveBeenCalledWith(
 			'apply_transaction_classification_updates',

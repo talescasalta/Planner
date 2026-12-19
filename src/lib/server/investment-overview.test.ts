@@ -37,6 +37,102 @@ function stubClient() {
 }
 
 describe('loadInvestmentRows', () => {
+	it('rejects a failed middle page without exposing the database error', async () => {
+		const client = {
+			from(table: string) {
+				let offset = 0;
+				const builder = {
+					select: () => builder,
+					eq: () => builder,
+					order: () => builder,
+					range: (from: number) => {
+						offset = from;
+						return builder;
+					},
+					then: (resolve: (value: unknown) => unknown) =>
+						Promise.resolve(
+							table === 'investment_events' && offset === 1000
+								? { data: null, error: { message: 'private database detail' } }
+								: {
+										data:
+											table === 'investment_events' && offset === 0
+												? Array(1000).fill({})
+												: [],
+										error: null
+									}
+						).then(resolve)
+				};
+				return builder;
+			}
+		} as unknown as SupabaseClient<Database>;
+		await expect(loadInvestmentRows(client, 'household-1')).rejects.toThrow(
+			'Não foi possível carregar os investimentos.'
+		);
+	});
+
+	it('filters by requested assets after reading without an unbounded in filter', async () => {
+		const filters: Array<[string, unknown]> = [];
+		const client = {
+			from(table: string) {
+				const data =
+					table === 'investment_assets'
+						? [{ id: 'a' }, { id: 'b' }]
+						: table === 'investment_events' || table === 'investment_quotes'
+							? [
+									{ asset_id: 'a', source: 'manual' },
+									{ asset_id: 'b', source: 'manual' }
+								]
+							: [];
+				const builder = {
+					select: () => builder,
+					eq: (column: string, value: unknown) => {
+						filters.push([column, value]);
+						return builder;
+					},
+					order: () => builder,
+					range: () => builder,
+					then: (resolve: (value: unknown) => unknown) =>
+						Promise.resolve({ data, error: null }).then(resolve)
+				};
+				return builder;
+			}
+		} as unknown as SupabaseClient<Database>;
+		const rows = await loadInvestmentRows(client, 'household-1', [
+			'a',
+			...Array.from({ length: 100 }, (_, index) => `missing-${index}`)
+		]);
+		expect(rows.assets.map((asset) => asset.id)).toEqual(['a']);
+		expect(rows.events.map((event) => event.asset_id)).toEqual(['a']);
+		expect(rows.quotes.map((quote) => quote.asset_id)).toEqual(['a']);
+		expect(filters).toEqual(Array(4).fill(['household_id', 'household-1']));
+	});
+
+	it('narrows event and quote queries for small asset lists', async () => {
+		const filters: Array<[string, unknown]> = [];
+		const client = {
+			from(table: string) {
+				const builder = {
+					select: () => builder,
+					eq: () => builder,
+					in: (column: string, ids: string[]) => {
+						filters.push([table + '.' + column, ids]);
+						return builder;
+					},
+					order: () => builder,
+					range: () => builder,
+					then: (resolve: (value: unknown) => unknown) =>
+						Promise.resolve({ data: [], error: null }).then(resolve)
+				};
+				return builder;
+			}
+		} as unknown as SupabaseClient<Database>;
+		await loadInvestmentRows(client, 'household-1', ['a']);
+		expect(filters).toEqual([
+			['investment_events.asset_id', ['a']],
+			['investment_quotes.asset_id', ['a']]
+		]);
+	});
+
 	it('reads the four tables once and shares the result within a request', async () => {
 		const { client, calls } = stubClient();
 
