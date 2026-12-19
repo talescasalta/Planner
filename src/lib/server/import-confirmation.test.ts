@@ -755,6 +755,109 @@ describe('import confirmation', () => {
 });
 
 describe('import access repair', () => {
+	it.each(['membership', 'access lookup'] as const)(
+		'does not insert when the %s lookup fails',
+		async (failure) => {
+			vi.mocked(getHouseholdMembers).mockResolvedValue(
+				failure === 'membership' ? [] : ['user-a']
+			);
+			const transactions = new QueryMock({
+				data: [
+					{
+						id: 'tx-a',
+						created_by_user_id: 'user-a',
+						owner_profile: { type: 'shared', user_id: null }
+					}
+				],
+				error: null
+			});
+			const existing = new QueryMock({
+				data: [],
+				error: failure === 'access lookup' ? { message: 'lookup failed' } : null
+			});
+			const queries = [transactions, existing];
+			mockedAdminFrom.mockImplementation(() => queries.shift() as never);
+			const result = await actions.repair_access({
+				locals: {
+					supabase: {} as never,
+					safeGetSession: async () => ({ user: { id: 'user-a' } })
+				}
+			} as never);
+			expect(result).toMatchObject({
+				status: 500,
+				message: INTERNAL_ERROR_MESSAGE
+			});
+			expect(mockedAdminFrom).toHaveBeenCalledTimes(2);
+		}
+	);
+
+	it('only repairs access for current members, including shared transactions', async () => {
+		vi.mocked(getHouseholdMembers).mockResolvedValue(['user-a', 'user-b']);
+		const transactions = new QueryMock({
+			data: [
+				{
+					id: 'tx-a',
+					created_by_user_id: 'former-creator',
+					owner_profile: { type: 'personal', user_id: 'user-b' }
+				},
+				{
+					id: 'tx-b',
+					created_by_user_id: 'user-a',
+					owner_profile: { type: 'personal', user_id: 'former-owner' }
+				},
+				{
+					id: 'tx-c',
+					created_by_user_id: 'former-creator',
+					owner_profile: { type: 'shared', user_id: null }
+				}
+			],
+			error: null
+		});
+		const existing = new QueryMock({
+			data: [{ transaction_id: 'tx-c', user_id: 'user-a' }],
+			error: null
+		});
+		const insertion = new QueryMock({ data: null, error: null });
+		const queries = [transactions, existing, insertion];
+		mockedAdminFrom.mockImplementation(() => queries.shift() as never);
+
+		const result = await actions.repair_access({
+			locals: {
+				supabase: {} as never,
+				safeGetSession: async () => ({ user: { id: 'user-a' } })
+			}
+		} as never);
+
+		expect(result).toMatchObject({ success: true });
+		expect(insertion.calls.filter((call) => call.method === 'insert')).toEqual([
+			{
+				method: 'insert',
+				args: [
+					[
+						{
+							transaction_id: 'tx-a',
+							user_id: 'user-b',
+							can_read: true,
+							can_edit: false
+						},
+						{
+							transaction_id: 'tx-b',
+							user_id: 'user-a',
+							can_read: true,
+							can_edit: true
+						},
+						{
+							transaction_id: 'tx-c',
+							user_id: 'user-b',
+							can_read: true,
+							can_edit: true
+						}
+					]
+				]
+			}
+		]);
+	});
+
 	it('rejects non-admin users before reading transactions with the admin client', async () => {
 		vi.mocked(isHouseholdAdmin).mockResolvedValue(false);
 

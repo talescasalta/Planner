@@ -111,7 +111,7 @@ INSERT INTO public.classification_rate_limits (user_id) VALUES
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
 
-SELECT plan(70);
+SELECT plan(72);
 
 -- ============================================================
 -- 1. anon não lê nada (todas as 18 tabelas públicas)
@@ -324,6 +324,19 @@ SELECT is_empty(
 	  WHERE transaction_id = 'aaaaaaaa-0000-0000-0000-000000000001'
 	    AND user_id = '22222222-2222-2222-2222-222222222222'$$,
 	'remover membro apaga o transaction_access dele no household'
+);
+
+SELECT throws_ok(
+	$$INSERT INTO public.transaction_access (transaction_id, user_id, can_read, can_edit)
+	  VALUES ('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', true, true)$$,
+	'23514', 'Transaction access requires household membership',
+	'reparo privilegiado não recria acesso de ex-membro'
+);
+SELECT throws_ok(
+	$$UPDATE public.transaction_access SET user_id = '22222222-2222-2222-2222-222222222222'
+	  WHERE id = 'aaaaaaaa-0000-0000-0000-000000000004'$$,
+	'23514', 'Transaction access requires household membership',
+	'alteração privilegiada não transfere acesso a ex-membro'
 );
 
 SELECT set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);

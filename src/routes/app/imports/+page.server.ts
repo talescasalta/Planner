@@ -571,7 +571,7 @@ type RepairTransaction = {
 
 function missingAccessRows(
 	transactions: RepairTransaction[],
-	householdMembers: string[],
+	householdMembers: Set<string>,
 	existingSet: Set<string>
 ) {
 	const rows: {
@@ -585,14 +585,9 @@ function missingAccessRows(
 		const targetUserIds =
 			profile?.type === 'shared'
 				? householdMembers
-				: Array.from(
-						new Set(
-							[transaction.created_by_user_id, profile?.user_id].filter(
-								(id): id is string => !!id
-							)
-						)
-					);
+				: new Set([transaction.created_by_user_id, profile?.user_id]);
 		for (const userId of targetUserIds) {
+			if (!userId || !householdMembers.has(userId)) continue;
 			if (existingSet.has(`${transaction.id}|${userId}`)) continue;
 			rows.push({
 				transaction_id: transaction.id,
@@ -853,26 +848,38 @@ export const actions: Actions = {
 				message: logInternalError('app/imports', txErr)
 			});
 
-		const txIds = (txs ?? []).map((t) => t.id);
+		const txIds = txs.map((t) => t.id);
 		if (txIds.length === 0) {
 			return { success: true, message: 'Nenhuma transação para reparar' };
 		}
 
-		const { data: existing } = await supabaseAdmin
+		const { data: existing, error: existingErr } = await supabaseAdmin
 			.from('transaction_access')
 			.select('transaction_id, user_id')
 			.in('transaction_id', txIds);
+		if (existingErr)
+			return fail(500, {
+				success: false,
+				message: logInternalError('app/imports', existingErr)
+			});
 
 		const existingSet = new Set(
-			(existing ?? []).map((r) => `${r.transaction_id}|${r.user_id}`)
+			existing.map((r) => `${r.transaction_id}|${r.user_id}`)
 		);
 
-		const householdMembers = await getHouseholdMembers(
-			supabaseAdmin,
-			householdId
+		const householdMembers = new Set(
+			await getHouseholdMembers(supabaseAdmin, householdId)
 		);
+		if (householdMembers.size === 0)
+			return fail(500, {
+				success: false,
+				message: logInternalError(
+					'app/imports',
+					new Error('Membership lookup returned no members')
+				)
+			});
 		const toInsert = missingAccessRows(
-			(txs ?? []) as unknown as RepairTransaction[],
+			txs as unknown as RepairTransaction[],
 			householdMembers,
 			existingSet
 		);
