@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { brl, dateBr, money } from '$lib/format';
@@ -150,7 +151,9 @@
 			method="POST"
 			action="?/import_statement"
 			enctype="multipart/form-data"
-			use:enhance={submits.enhance({ key: 'import_statement' })}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({ key: 'import_statement' })
+			)}
 			class="mt-3 flex flex-wrap items-center gap-3"
 		>
 			<input
@@ -185,13 +188,15 @@
 				method="POST"
 				action="?/read_print"
 				enctype="multipart/form-data"
-				use:enhance={submits.enhance({
-					key: 'read_print',
-					submit:
-						() =>
-						async ({ update }) =>
-							update({ reset: false })
-				})}
+				{@attach fromAction(enhance, () =>
+					submits.enhance({
+						key: 'read_print',
+						submit:
+							() =>
+							async ({ update }) =>
+								update({ reset: false })
+					})
+				)}
 				class="mt-3 flex flex-wrap items-center gap-3"
 			>
 				<input
@@ -215,7 +220,9 @@
 			<form
 				method="POST"
 				action="?/save_balance"
-				use:enhance={submits.enhance({ key: 'save_balance' })}
+				{@attach fromAction(enhance, () =>
+					submits.enhance({ key: 'save_balance' })
+				)}
 				class="mt-4 grid gap-3 sm:grid-cols-4"
 			>
 				<label class="text-xs text-gray-600 sm:col-span-4">

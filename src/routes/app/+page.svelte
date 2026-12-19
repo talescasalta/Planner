@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { dateShort, formatMonthLong, money } from '$lib/format';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -645,7 +646,11 @@
 				)}"
 			>
 				{#snippet actions()}
-					<form method="POST" action="?/insights" use:enhance={insightsEnhance}>
+					<form
+						method="POST"
+						action="?/insights"
+						{@attach fromAction(enhance, () => insightsEnhance)}
+					>
 						<input type="hidden" name="month" value={selectedMonth} />
 						<Button
 							type="submit"

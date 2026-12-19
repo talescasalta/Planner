@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import type { ActionData } from './$types';
@@ -129,10 +130,12 @@
 	<form
 		method="POST"
 		action="?/ask"
-		use:enhance={submits.enhance(() => async ({ update }) => {
-			question = '';
-			await update({ reset: false });
-		})}
+		{@attach fromAction(enhance, () =>
+			submits.enhance(() => async ({ update }) => {
+				question = '';
+				await update({ reset: false });
+			})
+		)}
 		class="rounded-lg border border-gray-200 bg-surface p-3"
 	>
 		<input type="hidden" name="history" value={JSON.stringify(history)} />

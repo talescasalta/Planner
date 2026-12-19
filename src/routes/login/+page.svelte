@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -22,7 +23,11 @@
 			{isSignUp ? 'Cadastrar' : 'Entrar'}
 		</h1>
 
-		<form method="POST" use:enhance={submits.enhance()} class="space-y-4">
+		<form
+			method="POST"
+			{@attach fromAction(enhance, () => submits.enhance())}
+			class="space-y-4"
+		>
 			{#if isSignUp}
 				<input type="hidden" name="action" value="signup" />
 			{:else}

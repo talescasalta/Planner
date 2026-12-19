@@ -93,8 +93,8 @@
 {:else}
 	<ul class="divide-y divide-gray-100">
 		{#each nodes as group, index (group.id)}
-			{@const color = PALETTE[index % PALETTE.length]}
-			{@const expandable = group.children.length > 0}
+			{const color = $derived(PALETTE[index % PALETTE.length])}
+			{const expandable = $derived(group.children.length > 0)}
 			<li>
 				<button
 					type="button"

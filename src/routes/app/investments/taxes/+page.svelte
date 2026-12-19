@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import type { PageData, ActionData } from './$types';
@@ -126,9 +127,11 @@
 									<form
 										method="POST"
 										action="?/mark_paid"
-										use:enhance={submits.enhance({
-											key: `mark_paid:${taxMonth.month}`
-										})}
+										{@attach fromAction(enhance, () =>
+											submits.enhance({
+												key: `mark_paid:${taxMonth.month}`
+											})
+										)}
 									>
 										<input type="hidden" name="month" value={taxMonth.month} />
 										<input
@@ -186,7 +189,9 @@
 		<form
 			method="POST"
 			action="?/set_override"
-			use:enhance={submits.enhance({ key: 'set_override' })}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({ key: 'set_override' })
+			)}
 			class="mt-3 flex flex-wrap items-end gap-3"
 		>
 			<label class="text-xs text-gray-600">

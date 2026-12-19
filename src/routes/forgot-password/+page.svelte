@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -18,7 +19,11 @@
 			</p>
 		</div>
 
-		<form method="POST" use:enhance={submits.enhance()} class="space-y-4">
+		<form
+			method="POST"
+			{@attach fromAction(enhance, () => submits.enhance())}
+			class="space-y-4"
+		>
 			<div>
 				<label for="email" class="block text-sm font-medium text-gray-700"
 					>Email</label

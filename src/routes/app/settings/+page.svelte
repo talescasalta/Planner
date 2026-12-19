@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -32,9 +33,11 @@
 	<form
 		method="POST"
 		action="?/update_own_names"
-		use:enhance={submits.enhance(() => async ({ update }) => {
-			await update({ reset: false });
-		})}
+		{@attach fromAction(enhance, () =>
+			submits.enhance(() => async ({ update }) => {
+				await update({ reset: false });
+			})
+		)}
 		class="bg-surface p-6 rounded-lg shadow space-y-3"
 	>
 		<h3 class="text-sm font-semibold text-gray-900">

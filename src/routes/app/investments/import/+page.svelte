@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import type { ActionData } from './$types';
@@ -77,7 +78,9 @@
 		method="POST"
 		action="?/preview"
 		enctype="multipart/form-data"
-		use:enhance={submits.enhance({ key: 'preview', submit: keepFields })}
+		{@attach fromAction(enhance, () =>
+			submits.enhance({ key: 'preview', submit: keepFields })
+		)}
 		class="space-y-4 rounded-lg border border-gray-200 bg-surface p-4"
 	>
 		<div>
@@ -226,7 +229,9 @@
 				method="POST"
 				action="?/confirm"
 				enctype="multipart/form-data"
-				use:enhance={submits.enhance({ key: 'confirm', submit: keepFields })}
+				{@attach fromAction(enhance, () =>
+					submits.enhance({ key: 'confirm', submit: keepFields })
+				)}
 			>
 				<input
 					bind:this={confirmFileInput}

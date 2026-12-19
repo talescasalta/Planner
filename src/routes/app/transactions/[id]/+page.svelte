@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import type { TransactionDetailPageData } from '$lib/types/page-data';
@@ -62,7 +63,7 @@
 
 	<form
 		method="POST"
-		use:enhance={submits.enhance({ key: 'save' })}
+		{@attach fromAction(enhance, () => submits.enhance({ key: 'save' }))}
 		class="space-y-4 bg-surface p-6 rounded-lg shadow"
 	>
 		<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -316,14 +317,16 @@
 			id="delete-transaction-form"
 			method="POST"
 			action="?/delete"
-			use:enhance={submits.enhance({
-				key: 'delete',
-				submit: ({ cancel, formElement }) =>
-					confirmer.guard(cancel, formElement, {
-						title: 'Excluir esta transação?',
-						message: `"${tx.description}" será removida e não há como desfazer.`
-					})
-			})}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({
+					key: 'delete',
+					submit: ({ cancel, formElement }) =>
+						confirmer.guard(cancel, formElement, {
+							title: 'Excluir esta transação?',
+							message: `"${tx.description}" será removida e não há como desfazer.`
+						})
+				})
+			)}
 		></form>
 	{/if}
 </div>

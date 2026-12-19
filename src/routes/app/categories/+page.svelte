@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import type { Category } from '$lib/types/app';
@@ -66,7 +67,9 @@
 		<form
 			method="POST"
 			action="?/create_category"
-			use:enhance={submits.enhance({ key: 'create_category' })}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({ key: 'create_category' })
+			)}
 			class="bg-surface p-4 rounded-lg shadow space-y-3"
 		>
 			<h3 class="text-sm font-semibold text-gray-900">
@@ -114,7 +117,9 @@
 		<form
 			method="POST"
 			action="?/create_subcategory"
-			use:enhance={submits.enhance({ key: 'create_subcategory' })}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({ key: 'create_subcategory' })
+			)}
 			class="bg-surface p-4 rounded-lg shadow space-y-3"
 		>
 			<h3 class="text-sm font-semibold text-gray-900">
@@ -278,9 +283,11 @@
 								<form
 									method="POST"
 									action="?/restore"
-									use:enhance={submits.enhance({
-										key: `restore:${category.id}`
-									})}
+									{@attach fromAction(enhance, () =>
+										submits.enhance({
+											key: `restore:${category.id}`
+										})
+									)}
 									class="inline"
 								>
 									<input type="hidden" name="category_id" value={category.id} />
@@ -303,7 +310,9 @@
 	<form
 		method="POST"
 		action="?/update_treatment"
-		use:enhance={submits.enhance({ key: `treatment:${category.id}` })}
+		{@attach fromAction(enhance, () =>
+			submits.enhance({ key: `treatment:${category.id}` })
+		)}
 		aria-busy={submits.isPending(`treatment:${category.id}`)}
 		class={variant === 'touch'
 			? 'flex'
@@ -340,7 +349,9 @@
 	<form
 		method="POST"
 		action="?/delete"
-		use:enhance={submits.enhance({ key: `delete:${category.id}` })}
+		{@attach fromAction(enhance, () =>
+			submits.enhance({ key: `delete:${category.id}` })
+		)}
 		class="inline"
 	>
 		<input type="hidden" name="category_id" value={category.id} />

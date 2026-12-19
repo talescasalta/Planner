@@ -216,17 +216,20 @@
 					{#if node.depth === 0}
 						<!-- root: skip -->
 					{:else if node.depth === 1}
-						{@const color =
-							colorByCategory.get(node.data.id ?? '') ?? '#94a3b8'}
-						{@const w = Math.max(0, (node.x1 ?? 0) - (node.x0 ?? 0))}
-						{@const h = Math.max(0, (node.y1 ?? 0) - (node.y0 ?? 0))}
-						{@const groupSelected = selectedGroupId === (node.data.id ?? '')}
+						{const color = $derived(
+							colorByCategory.get(node.data.id ?? '') ?? '#94a3b8'
+						)}
+						{const w = $derived(Math.max(0, (node.x1 ?? 0) - (node.x0 ?? 0)))}
+						{const h = $derived(Math.max(0, (node.y1 ?? 0) - (node.y0 ?? 0)))}
+						{const groupSelected = $derived(
+							selectedGroupId === (node.data.id ?? '')
+						)}
 						<!-- Spread rather than conditional attributes: without a group
 						     handler the header is decorative and must not announce
 						     itself as a button. -->
-						{@const groupRole = onSelectGroup
-							? { role: 'button' as const, tabindex: 0 }
-							: {}}
+						{const groupRole = $derived(
+							onSelectGroup ? { role: 'button' as const, tabindex: 0 } : {}
+						)}
 						<g
 							{...groupRole}
 							class={onSelectGroup ? 'cursor-pointer' : ''}
@@ -266,12 +269,13 @@
 							{/if}
 						</g>
 					{:else}
-						{@const cat = categoryNodeFor(node)}
-						{@const color =
-							colorByCategory.get(cat?.data?.id ?? '') ?? '#6366f1'}
-						{@const w = Math.max(0, (node.x1 ?? 0) - (node.x0 ?? 0))}
-						{@const h = Math.max(0, (node.y1 ?? 0) - (node.y0 ?? 0))}
-						{@const sel = isSelected(node)}
+						{const cat = $derived(categoryNodeFor(node))}
+						{const color = $derived(
+							colorByCategory.get(cat?.data?.id ?? '') ?? '#6366f1'
+						)}
+						{const w = $derived(Math.max(0, (node.x1 ?? 0) - (node.x0 ?? 0)))}
+						{const h = $derived(Math.max(0, (node.y1 ?? 0) - (node.y0 ?? 0)))}
+						{const sel = $derived(isSelected(node))}
 						<g
 							role="button"
 							tabindex="0"

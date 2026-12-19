@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { brl, dateShort, formatMonthLong, money } from '$lib/format';
 	import { ConfirmSubmit } from '$lib/confirm-submit.svelte';
 	import { SubmitState } from '$lib/submit-state.svelte';
@@ -575,13 +576,15 @@
 			id="delete-month-form"
 			method="POST"
 			action="?/delete_month"
-			use:enhance={submits.enhance({
-				key: 'delete_month',
-				submit: (input) => {
-					askDeleteMonth(input);
-					return deleteEnhance('Mês excluído');
-				}
-			})}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({
+					key: 'delete_month',
+					submit: (input) => {
+						askDeleteMonth(input);
+						return deleteEnhance('Mês excluído');
+					}
+				})
+			)}
 		>
 			<input type="hidden" name="reference_month" value={selectedMonth} />
 			<input
@@ -795,13 +798,15 @@
 			id="transactions-delete-selected-form"
 			method="POST"
 			action="?/delete_selected"
-			use:enhance={submits.enhance({
-				key: 'delete_selected',
-				submit: (input) => {
-					askDeleteSelected(input);
-					return deleteEnhance('Transações excluídas');
-				}
-			})}
+			{@attach fromAction(enhance, () =>
+				submits.enhance({
+					key: 'delete_selected',
+					submit: (input) => {
+						askDeleteSelected(input);
+						return deleteEnhance('Transações excluídas');
+					}
+				})
+			)}
 		>
 			{#each selectedForDelete as id (id)}
 				<input type="hidden" name="transaction_id" value={id} />
@@ -843,10 +848,12 @@
 						<form
 							method="POST"
 							action="?/bulk_apply_classification"
-							use:enhance={submits.enhance({
-								key: 'bulk_apply',
-								submit: bulkApplySubmit
-							})}
+							{@attach fromAction(enhance, () =>
+								submits.enhance({
+									key: 'bulk_apply',
+									submit: bulkApplySubmit
+								})
+							)}
 							data-sveltekit-noscroll
 							class="flex max-h-[50vh] flex-col gap-2 overflow-y-auto border-b border-border p-3 sm:flex-row sm:flex-wrap sm:items-end"
 						>
@@ -1044,9 +1051,11 @@
 								<form
 									method="POST"
 									action="?/toggle_transfer"
-									use:enhance={submits.enhance({
-										key: `toggle_transfer:${tx.id}`
-									})}
+									{@attach fromAction(enhance, () =>
+										submits.enhance({
+											key: `toggle_transfer:${tx.id}`
+										})
+									)}
 									aria-busy={togglingTransfer(tx.id)}
 									data-sveltekit-noscroll
 									class="mt-1"
@@ -1099,8 +1108,12 @@
 									id={`tx-form-${tx.id}`}
 									method="POST"
 									action="?/update_single_classification"
-									use:enhance={({ formElement, submitter }) =>
-										rowEnhance(tx, formElement, submitter)}
+									{@attach fromAction(
+										enhance,
+										() =>
+											({ formElement, submitter }) =>
+												rowEnhance(tx, formElement, submitter)
+									)}
 									data-sveltekit-noscroll
 								>
 									<input type="hidden" name="transaction_id" value={tx.id} />

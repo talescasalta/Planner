@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { brl, dateBr } from '$lib/format';
 	import { SubmitState } from '$lib/submit-state.svelte';
@@ -115,14 +116,16 @@
 						<form
 							method="POST"
 							action="?/set_carry_rate"
-							use:enhance={submits.enhance(() => {
-								// Keep the form open, with the spinner on Salvar, until the
-								// server answers.
-								return async ({ update }) => {
-									await update();
-									editing = null;
-								};
-							})}
+							{@attach fromAction(enhance, () =>
+								submits.enhance(() => {
+									// Keep the form open, with the spinner on Salvar, until the
+									// server answers.
+									return async ({ update }) => {
+										await update();
+										editing = null;
+									};
+								})
+							)}
 							class="mt-2 flex flex-wrap items-end gap-2 rounded bg-gray-50 p-2"
 						>
 							<input type="hidden" name="asset_id" value={position.assetId} />

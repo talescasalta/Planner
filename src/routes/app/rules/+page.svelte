@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { WandSparkles } from 'lucide-svelte';
@@ -54,7 +55,7 @@
 	<form
 		method="POST"
 		action="?/create"
-		use:enhance={submits.enhance({ key: 'create' })}
+		{@attach fromAction(enhance, () => submits.enhance({ key: 'create' }))}
 		class="bg-surface p-4 rounded-lg shadow space-y-3"
 	>
 		<h3 class="text-sm font-semibold text-gray-900">Nova regra</h3>
@@ -291,7 +292,9 @@
 	<form
 		method="POST"
 		action="?/toggle"
-		use:enhance={submits.enhance({ key: `toggle:${rule.id}` })}
+		{@attach fromAction(enhance, () =>
+			submits.enhance({ key: `toggle:${rule.id}` })
+		)}
 		class="inline"
 	>
 		<input type="hidden" name="rule_id" value={rule.id} />
@@ -307,7 +310,9 @@
 	<form
 		method="POST"
 		action="?/delete"
-		use:enhance={submits.enhance({ key: `delete:${rule.id}` })}
+		{@attach fromAction(enhance, () =>
+			submits.enhance({ key: `delete:${rule.id}` })
+		)}
 		class="inline"
 	>
 		<input type="hidden" name="rule_id" value={rule.id} />

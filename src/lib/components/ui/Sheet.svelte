@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { X } from 'lucide-svelte';
 	import type { Snippet } from 'svelte';
 	import { FOCUSABLE, trapFocus } from '$lib/focus';
@@ -49,7 +50,7 @@
 
 	<div
 		bind:this={panel}
-		use:trapFocus
+		{@attach fromAction(trapFocus)}
 		tabindex="-1"
 		class="fixed inset-x-0 bottom-0 z-40 flex max-h-[85vh] flex-col rounded-t-2xl bg-surface shadow-xl outline-none sm:inset-y-0 sm:right-0 sm:left-auto sm:max-h-none sm:w-full sm:max-w-md sm:rounded-none"
 		role="dialog"

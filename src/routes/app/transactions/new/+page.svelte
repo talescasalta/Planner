@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import type { TransactionNewPageData } from '$lib/types/page-data';
@@ -108,7 +109,11 @@
 		</p>
 	</div>
 
-	<form method="POST" use:enhance={submits.enhance()} class="space-y-4">
+	<form
+		method="POST"
+		{@attach fromAction(enhance, () => submits.enhance())}
+		class="space-y-4"
+	>
 		<div
 			class="overflow-hidden rounded-2xl border border-gray-200 bg-surface shadow-sm"
 		>

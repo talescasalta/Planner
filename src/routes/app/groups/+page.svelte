@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { dateShort, formatMonthLong, money } from '$lib/format';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
@@ -159,7 +160,9 @@
 				<form
 					method="POST"
 					action="?/decline_invitation"
-					use:enhance={submits.enhance({ key: `decline:${invitation.id}` })}
+					{@attach fromAction(enhance, () =>
+						submits.enhance({ key: `decline:${invitation.id}` })
+					)}
 				>
 					<input type="hidden" name="invitation_id" value={invitation.id} />
 					<TextButton
@@ -172,7 +175,9 @@
 				<form
 					method="POST"
 					action="?/accept_invitation"
-					use:enhance={submits.enhance({ key: `accept:${invitation.id}` })}
+					{@attach fromAction(enhance, () =>
+						submits.enhance({ key: `accept:${invitation.id}` })
+					)}
 				>
 					<input type="hidden" name="invitation_id" value={invitation.id} />
 					<TextButton
@@ -190,7 +195,7 @@
 		<form
 			method="POST"
 			action="?/create"
-			use:enhance={submits.enhance({ key: 'create' })}
+			{@attach fromAction(enhance, () => submits.enhance({ key: 'create' }))}
 			class="rounded-lg bg-surface p-5 shadow"
 		>
 			<label for="group_name" class="block text-sm font-medium text-gray-700"
@@ -231,16 +236,16 @@
 	{/if}
 
 	{#each groups as group (group.id)}
-		{@const contributions = sortedContributions(
-			group.id,
-			group.activity.contributions
+		{const contributions = $derived(
+			sortedContributions(group.id, group.activity.contributions)
 		)}
-		{@const sortLabel =
+		{const sortLabel = $derived(
 			(sortMode[group.id] ?? 'paid_desc') === 'paid_desc'
 				? 'Mais pagou'
 				: (sortMode[group.id] ?? '') === 'paid_asc'
 					? 'Menos pagou'
-					: 'Nome'}
+					: 'Nome'
+		)}
 		<section class="space-y-4 rounded-lg bg-surface p-5 shadow">
 			<header class="flex flex-wrap items-end justify-between gap-3">
 				<div>
@@ -323,7 +328,9 @@
 				<form
 					method="POST"
 					action="?/update_incomes"
-					use:enhance={submits.enhance({ key: `incomes:${group.id}` })}
+					{@attach fromAction(enhance, () =>
+						submits.enhance({ key: `incomes:${group.id}` })
+					)}
 					class="mt-3 space-y-3 rounded-md border border-gray-100 bg-gray-50 p-3"
 				>
 					<input type="hidden" name="group_id" value={group.id} />
@@ -500,7 +507,9 @@
 					<form
 						method="POST"
 						action="?/add_member"
-						use:enhance={submits.enhance({ key: `add_member:${group.id}` })}
+						{@attach fromAction(enhance, () =>
+							submits.enhance({ key: `add_member:${group.id}` })
+						)}
 						class="mt-3 flex gap-2"
 					>
 						<input type="hidden" name="group_id" value={group.id} />
@@ -541,14 +550,16 @@
 										method="POST"
 										action="?/leave_group"
 										class="inline"
-										use:enhance={submits.enhance({
-											key: `leave:${group.id}`,
-											submit: ({ cancel, formElement }) =>
-												confirmer.guard(cancel, formElement, {
-													title: 'Sair do grupo?',
-													message: `Você deixa de ver as transações de "${group.name}". Para voltar, um administrador precisa convidar você de novo.`
-												})
-										})}
+										{@attach fromAction(enhance, () =>
+											submits.enhance({
+												key: `leave:${group.id}`,
+												submit: ({ cancel, formElement }) =>
+													confirmer.guard(cancel, formElement, {
+														title: 'Sair do grupo?',
+														message: `Você deixa de ver as transações de "${group.name}". Para voltar, um administrador precisa convidar você de novo.`
+													})
+											})
+										)}
 									>
 										<input type="hidden" name="group_id" value={group.id} />
 										<TextButton
@@ -563,9 +574,11 @@
 								<form
 									method="POST"
 									action="?/remove_member"
-									use:enhance={submits.enhance({
-										key: `remove_member:${group.id}:${member.user_id}`
-									})}
+									{@attach fromAction(enhance, () =>
+										submits.enhance({
+											key: `remove_member:${group.id}:${member.user_id}`
+										})
+									)}
 									class="inline"
 								>
 									<input type="hidden" name="group_id" value={group.id} />
@@ -594,9 +607,11 @@
 							<form
 								method="POST"
 								action="?/cancel_invitation"
-								use:enhance={submits.enhance({
-									key: `cancel_invitation:${invitation.id}`
-								})}
+								{@attach fromAction(enhance, () =>
+									submits.enhance({
+										key: `cancel_invitation:${invitation.id}`
+									})
+								)}
 								class="inline"
 							>
 								<input type="hidden" name="group_id" value={group.id} />
@@ -621,11 +636,10 @@
 			</div>
 
 			{#if group.activity.transactions.length > 0}
-				{@const txs = visibleTransactions(
-					group.id,
-					group.activity.transactions
+				{const txs = $derived(
+					visibleTransactions(group.id, group.activity.transactions)
 				)}
-				{@const sort = txAmountSort[group.id] ?? 'none'}
+				{const sort = $derived(txAmountSort[group.id] ?? 'none')}
 				<div class="border-t border-gray-100 pt-3">
 					<div class="flex flex-wrap items-end justify-between gap-3">
 						<h4 class="text-sm font-semibold text-gray-800">
@@ -757,9 +771,11 @@
 													<form
 														method="POST"
 														action="?/update_split_method"
-														use:enhance={submits.enhance({
-															key: `split:${tx.id}`
-														})}
+														{@attach fromAction(enhance, () =>
+															submits.enhance({
+																key: `split:${tx.id}`
+															})
+														)}
 														class="inline-flex items-center gap-1"
 													>
 														<input
