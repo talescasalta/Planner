@@ -47,7 +47,7 @@ No GitHub, clique em **Fork**. Trabalhar no seu fork permite receber atualizaç�
 
    `SUPABASE_DB_URL` não é necessária na Vercel. Ela só é usada pela CLI do Supabase na sua máquina.
 
-   As chaves do Supabase são lidas durante o build. Se faltar alguma, o deploy falha com uma mensagem como `"SUPABASE_SECRET_KEY" is not exported by "$env/static/private"`: cadastre a variável e faça um **Redeploy**.
+   As chaves do Supabase são lidas durante o build. Se faltar alguma, o SvelteKit informa qual variável precisa ser cadastrada. Cadastre a variável e faça um **Redeploy**.
 
 3. Clique em **Deploy**. Quando terminar, copie a URL de produção e confira se `PUBLIC_APP_URL` está igual a ela. Se mudou, ajuste a variável e faça um **Redeploy**.
 

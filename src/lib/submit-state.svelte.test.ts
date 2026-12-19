@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ActionResult, SubmitFunction } from '@sveltejs/kit';
+import type { ActionResult, SubmitFunction } from '$app/forms';
 import { ConfirmSubmit } from './confirm-submit.svelte';
 import { SubmitState } from './submit-state.svelte';
 

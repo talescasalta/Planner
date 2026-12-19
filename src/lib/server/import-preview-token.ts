@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { env } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import type { CsvSourceType, ParsedRow } from '$lib/server/csv-parser';
 
 // The preview already paid for the extraction (an LLM call for PDFs and

@@ -2,7 +2,7 @@
 
 Instruções para agentes de IA que vão montar ou alterar uma instância do Planner. Os guias para pessoas estão em [`docs/`](docs/); este arquivo é o roteiro executável, com o que verificar em cada etapa e onde parar para pedir ajuda.
 
-O app é uma aplicação SvelteKit 2 + Svelte 5 em português, com Supabase (Auth, Postgres, RLS) e deploy na Vercel. Requer Node 24 (`.nvmrc`; o `.npmrc` tem `engine-strict=true`).
+O app é uma aplicação SvelteKit 3 + Svelte 5 em português, com Supabase (Auth, Postgres, RLS) e deploy na Vercel. Requer Node 24 (`.nvmrc`; o `.npmrc` tem `engine-strict=true`).
 
 ## Regras que não mudam
 
@@ -75,7 +75,7 @@ Prefira as CLIs aos painéis. O passo a passo para pessoas está em [docs/deploy
    - `PUBLIC_APP_URL`, `CRON_SECRET`, a chave da LLM e `LLM_MODEL`;
    - `SIGNUP_ENABLED=true` por enquanto.
 
-   Cadastre tudo **antes** do primeiro deploy. As chaves do Supabase são lidas no build; se faltarem, o build falha com `"SUPABASE_SECRET_KEY" is not exported by "$env/static/private"` ou mensagem parecida. Em seguida, rode `npx vercel deploy --prod`.
+   Cadastre tudo **antes** do primeiro deploy. O SvelteKit exige as chaves do Supabase no build, conforme declarado em `src/env.ts`. Em seguida, rode `npx vercel deploy --prod`.
 
 3. **Auth do projeto.** Use a Management API com o access token da pessoa, em vez do painel:
 

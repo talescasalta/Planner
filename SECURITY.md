@@ -55,13 +55,13 @@ Funções `SECURITY DEFINER` no schema `public` são expostas em `/rest/v1/rpc/*
 
 ### Cabeçalhos HTTP e CSP
 
-- CSP é gerada pelo SvelteKit (`svelte.config.js`, `kit.csp`). Ao adicionar um domínio externo (CDN, API, fonte), adicione-o explicitamente à diretiva correspondente — não afrouxe `default-src`.
+- CSP é gerada pelo SvelteKit a partir de `csp` em `svelte-options.js`. Ao adicionar um domínio externo (CDN, API, fonte), adicione-o explicitamente à diretiva correspondente — não afrouxe `default-src`.
 - Os demais cabeçalhos (`X-Frame-Options`, `HSTS`, `Referrer-Policy`, etc.) são definidos em `src/hooks.server.ts`.
 
 ### Segredos e dados locais
 
 - `.env` está no `.gitignore` e **nunca** entra no Git. Variáveis novas entram no `.env.example` sem valor.
-- `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`/`OPENROUTER_API_KEY` e `CRON_SECRET` são exclusivamente server-side (`$env/static/private` / `$env/dynamic/private`). Nada sensível em variáveis `PUBLIC_*`.
+- `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`/`OPENROUTER_API_KEY` e `CRON_SECRET` são privadas em `src/env.ts` e acessadas apenas no servidor via `$app/env/private`. Nada sensível em variáveis `PUBLIC_*`.
 - Exports bancários (`*.csv`) são ignorados pelo Git, exceto o gabarito de categorias. Mesmo assim, evite deixar CSVs reais na raiz do repositório — apague após importar.
 - Se um segredo vazar (commit acidental, log, print): **rotacione imediatamente** no painel do Supabase/provedor; remover do histórico do Git não é suficiente.
 

@@ -834,7 +834,9 @@
 							<tr>
 								<td class="px-3 py-2.5">
 									<a
-										href={resolve(`/app/transactions/${transaction.id}`)}
+										href={resolve('/app/transactions/[id]', {
+											id: transaction.id
+										})}
 										class="font-medium text-text hover:text-primary"
 										>{transaction.description}</a
 									>
@@ -917,7 +919,7 @@
 			{#each drillDownTx as tx (tx.id)}
 				<li>
 					<a
-						href={resolve(`/app/transactions/${tx.id}`)}
+						href={resolve('/app/transactions/[id]', { id: tx.id })}
 						class="flex items-start justify-between gap-3 px-4 py-2.5 text-sm hover:bg-surface"
 					>
 						<div class="min-w-0">
