@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import type { SubmitFunction } from '@sveltejs/kit';
+	import type { SubmitFunction } from '$app/forms';
 	import { Ban, Check, Undo2 } from 'lucide-svelte';
 	import type { Transaction } from '$lib/types/app';
 	import Spinner from '$lib/components/ui/Spinner.svelte';

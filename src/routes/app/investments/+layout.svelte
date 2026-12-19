@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import {
 		brl,
@@ -35,7 +35,7 @@
 
 	// The overview lives at the section root, so it must match exactly or every
 	// tab would read as active.
-	let current = $derived($page.url.pathname.replace(/\/$/, ''));
+	let current = $derived(page.url.pathname.replace(/\/$/, ''));
 	const isActive = (href: string) =>
 		href === '/app/investments' ? current === href : current.startsWith(href);
 

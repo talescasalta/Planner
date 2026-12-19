@@ -1,4 +1,4 @@
-import svelteConfig from './svelte.config.js';
+import svelteConfig from './svelte-options.js';
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
 import svelte from 'eslint-plugin-svelte';

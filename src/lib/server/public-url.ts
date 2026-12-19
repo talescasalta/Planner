@@ -1,4 +1,4 @@
-import { env } from '$env/dynamic/public';
+import * as env from '$app/env/public';
 
 export function publicOrigin(requestOrigin: string): string {
 	const configured = env.PUBLIC_APP_URL?.trim().replace(/\/+$/, '');

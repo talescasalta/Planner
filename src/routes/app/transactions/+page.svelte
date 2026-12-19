@@ -240,7 +240,7 @@
 			resolve(
 				transactionsHref({ q, page: 0 }) as `/app/transactions?${string}`
 			),
-			{ keepFocus: true, noScroll: true, replaceState: true }
+			{ reset: false, replace: true }
 		);
 	}
 
@@ -1258,7 +1258,7 @@
 								class="min-w-[16rem] px-4 py-3 text-sm text-gray-900 align-top"
 							>
 								<a
-									href={resolve(`/app/transactions/${tx.id}`)}
+									href={resolve('/app/transactions/[id]', { id: tx.id })}
 									title={tx.description}
 									class="line-clamp-2 hover:text-primary">{tx.description}</a
 								>
@@ -1589,7 +1589,7 @@
 						</div>
 						<div class="flex items-start justify-between gap-3">
 							<a
-								href={resolve(`/app/transactions/${tx.id}`)}
+								href={resolve('/app/transactions/[id]', { id: tx.id })}
 								class="line-clamp-2 min-w-0 text-sm font-medium text-gray-900"
 								>{tx.description}</a
 							>

@@ -1,4 +1,4 @@
-import { env } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 
 const OPENROUTER_API_KEY = env.OPENROUTER_API_KEY;
 const OPENAI_API_KEY = env.OPENAI_API_KEY;

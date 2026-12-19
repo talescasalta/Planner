@@ -4,13 +4,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // fresh copy with the environment it is describing.
 async function summaryWithEnv(env: Record<string, string | undefined>) {
 	vi.resetModules();
-	vi.doMock('$env/dynamic/private', () => ({ env }));
+	vi.doMock('$app/env/private', () => ({
+		LLM_MODEL: undefined,
+		OPENAI_API_KEY: undefined,
+		OPENROUTER_API_KEY: undefined,
+		...env
+	}));
 	const { llmConfigSummary } = await import('./llm');
 	return llmConfigSummary();
 }
 
 afterEach(() => {
-	vi.doUnmock('$env/dynamic/private');
+	vi.doUnmock('$app/env/private');
 	vi.resetModules();
 });
 

@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types';
 import { json } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { bearerMatches } from '$lib/server/request-guards';
 import { supabaseAdmin } from '$lib/server/supabase';
 import { llmConfigSummary } from '$lib/server/llm';

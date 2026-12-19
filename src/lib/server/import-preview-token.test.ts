@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { signPreview, verifyPreview } from './import-preview-token';
 
-vi.mock('$env/dynamic/private', () => ({
-	env: { SUPABASE_SECRET_KEY: 'test-secret' }
+vi.mock('$app/env/private', () => ({
+	SUPABASE_SECRET_KEY: 'test-secret'
 }));
 
 const payload = {
