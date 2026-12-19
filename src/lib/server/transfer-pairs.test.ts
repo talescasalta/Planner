@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { matchTransferPairs, type PairRow } from './transfer-pairs';
+import {
+	matchTransferPairs,
+	suggestTransferPairs,
+	type PairRow
+} from './transfer-pairs';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '$lib/types/database';
 
 const NAMES = ['Maria Silva', 'Maria S'];
 
@@ -20,6 +26,106 @@ const nubankSide = row({
 	description:
 		'Transferência enviada pelo Pix - Maria Silva - •••.123.456-•• - ITAÚ UNIBANCO S.A.',
 	source_name: 'Nubank conta'
+});
+
+function pairDatabase(failPage = false) {
+	const inserted = Array.from({ length: 101 }, (_, index) => ({
+		id: 'new-' + index,
+		date: '2026-09-03',
+		amount: index === 0 || index === 100 ? 1000 : index + 2000,
+		description: 'Maria Silva',
+		source_name: 'Itaú conta',
+		is_transfer: false,
+		financial_treatment_override: null,
+		category_id: null,
+		subcategory_id: null
+	}));
+	const candidate = {
+		id: 'candidate',
+		date: '2026-09-03',
+		amount: -1000,
+		description: 'Maria Silva',
+		source_name: 'Nubank conta',
+		is_transfer: false,
+		financial_treatment_override: null,
+		category_id: null,
+		subcategory_id: null
+	};
+	const batches: string[][] = [];
+	const writes: unknown[] = [];
+	const db = {
+		from(table: string) {
+			let ids: string[] | undefined;
+			let offset = 0;
+			let updating = false;
+			const builder = {
+				select: () => builder,
+				eq: () => builder,
+				neq: () => builder,
+				not: () => builder,
+				gte: () => builder,
+				lte: () => builder,
+				order: () => builder,
+				in: (_column: string, values: string[]) => {
+					ids = values;
+					batches.push(values);
+					return builder;
+				},
+				range: (from: number) => {
+					offset = from;
+					return builder;
+				},
+				maybeSingle: () =>
+					Promise.resolve({ data: { own_account_names: NAMES }, error: null }),
+				update: (value: unknown) => {
+					updating = true;
+					writes.push(value);
+					return builder;
+				},
+				then: (resolve: (value: unknown) => unknown) => {
+					if (updating) return Promise.resolve({ error: null }).then(resolve);
+					if (table === 'categories')
+						return Promise.resolve({ data: [], error: null }).then(resolve);
+					if (ids)
+						return Promise.resolve({
+							data: inserted.filter((r) => ids?.includes(r.id)),
+							error: null
+						}).then(resolve);
+					if (failPage && offset === 1000)
+						return Promise.resolve({
+							data: null,
+							error: { message: 'page failed' }
+						}).then(resolve);
+					const data =
+						failPage && offset === 0
+							? Array(1000).fill(candidate)
+							: offset === 0
+								? [candidate]
+								: [];
+					return Promise.resolve({ data, error: null }).then(resolve);
+				}
+			};
+			return builder;
+		}
+	} as unknown as SupabaseClient<Database>;
+	return { db, batches, writes, ids: inserted.map((r) => r.id) };
+}
+
+describe('suggestTransferPairs', () => {
+	it('detects ambiguity across inserted ID batches', async () => {
+		const { db, batches, writes, ids } = pairDatabase();
+		expect(await suggestTransferPairs(db, 'household-a', ids)).toBe(0);
+		expect(batches.map((batch) => batch.length)).toEqual([100, 1]);
+		expect(writes).toEqual([]);
+	});
+
+	it('does not write when a later candidate page fails', async () => {
+		const { db, writes, ids } = pairDatabase(true);
+		expect(await suggestTransferPairs(db, 'household-a', ids.slice(0, 1))).toBe(
+			0
+		);
+		expect(writes).toEqual([]);
+	});
 });
 
 describe('matchTransferPairs', () => {

@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '$lib/server/supabase';
 import { brazilToday } from './brazil-date';
 import { fetchSgsSeries } from './investment-cdi';
-import { selectAll } from '$lib/server/supabase-paging';
+import { selectAllStrict } from '$lib/server/supabase-paging';
 
 // PTAX de venda from the Banco Central SGS API — the same open, unauthenticated
 // source as the CDI series, one series per currency. PTAX is the rate the
@@ -113,7 +113,7 @@ export async function loadFxRates(
 	from: string,
 	to: string
 ): Promise<FxRate[]> {
-	const rows = await selectAll<{ rate_date: string; rate: number }>(
+	const rows = await selectAllStrict<{ rate_date: string; rate: number }>(
 		'fx_daily_rates',
 		(pageFrom, pageTo) =>
 			supabaseAdmin

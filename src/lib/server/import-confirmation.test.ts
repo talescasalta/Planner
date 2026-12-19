@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { INTERNAL_ERROR_MESSAGE } from '$lib/server/errors';
 import { actions } from '../../routes/app/imports/+page.server';
 import { supabaseAdmin } from '$lib/server/supabase';
-import { getHouseholdMembers, getUserHouseholdId } from '$lib/server/household';
+import { getUserHouseholdId } from '$lib/server/household';
 import { isHouseholdAdmin } from '$lib/server/access';
 import { resolveImportMapping } from '$lib/server/import-mapping';
 import { assignImportDedupKeys, detectMapping } from '$lib/server/csv-parser';
@@ -23,13 +23,14 @@ vi.mock('@sveltejs/kit', () => ({
 	}),
 	redirect: vi.fn()
 }));
-vi.mock('$lib/server/supabase', () => ({ supabaseAdmin: { from: vi.fn() } }));
+vi.mock('$lib/server/supabase', () => ({
+	supabaseAdmin: { from: vi.fn(), rpc: vi.fn() }
+}));
 vi.mock('$lib/server/rate-limit', () => ({
 	checkPersistentRateLimit: vi.fn(async () => true)
 }));
 vi.mock('$lib/server/household', () => ({
-	getUserHouseholdId: vi.fn(),
-	getHouseholdMembers: vi.fn()
+	getUserHouseholdId: vi.fn()
 }));
 vi.mock('$lib/server/classifier', () => ({ classifyTransactions: vi.fn() }));
 vi.mock('$lib/server/access', () => ({ isHouseholdAdmin: vi.fn() }));
@@ -65,7 +66,6 @@ vi.mock('$lib/server/import-extract', () => ({
 type QueryResult = {
 	data?: unknown;
 	error?: { message: string } | null;
-	count?: number | null;
 };
 
 class QueryMock {
@@ -75,10 +75,6 @@ class QueryMock {
 		private readonly result: QueryResult = { data: null, error: null }
 	) {}
 
-	insert(...args: unknown[]) {
-		this.calls.push({ method: 'insert', args });
-		return this;
-	}
 	upsert(...args: unknown[]) {
 		this.calls.push({ method: 'upsert', args });
 		return this;
@@ -90,9 +86,6 @@ class QueryMock {
 	select(...args: unknown[]) {
 		this.calls.push({ method: 'select', args });
 		return this;
-	}
-	single() {
-		return Promise.resolve(this.result);
 	}
 	eq(...args: unknown[]) {
 		this.calls.push({ method: 'eq', args });
@@ -132,11 +125,32 @@ function requestWithImport() {
 }
 
 const mockedAdminFrom = vi.mocked(supabaseAdmin.from);
+const mockedAdminRpc = vi.mocked(supabaseAdmin.rpc);
+
+function mockPersistedImport(transactionIds = ['tx-a']) {
+	mockedAdminRpc.mockResolvedValue({
+		data: { import_id: 'import-a', transaction_ids: transactionIds },
+		error: null
+	} as never);
+}
+
+function mockCompletedImport(transactionIds = ['tx-a']) {
+	mockPersistedImport(transactionIds);
+	const status = new QueryMock();
+	mockedAdminFrom.mockReturnValue(status as never);
+	return status;
+}
+
+function persistedRows() {
+	return mockedAdminRpc.mock.calls[0][1]?.p_rows as Array<
+		Record<string, unknown>
+	>;
+}
 
 beforeEach(() => {
 	mockedAdminFrom.mockReset();
 	vi.mocked(getUserHouseholdId).mockReset();
-	vi.mocked(getHouseholdMembers).mockReset();
+	mockedAdminRpc.mockReset();
 	vi.mocked(isHouseholdAdmin).mockReset();
 	vi.mocked(resolveImportMapping).mockReset();
 	vi.mocked(assignImportDedupKeys).mockReset();
@@ -146,7 +160,6 @@ beforeEach(() => {
 	vi.mocked(suggestTransferPairs).mockClear();
 	vi.mocked(verifyPreview).mockReturnValue(null);
 	vi.mocked(getUserHouseholdId).mockResolvedValue('household-a');
-	vi.mocked(getHouseholdMembers).mockResolvedValue(['user-a']);
 	vi.mocked(isHouseholdAdmin).mockResolvedValue(true);
 	vi.mocked(detectMapping).mockReturnValue({} as never);
 	vi.mocked(assignImportDedupKeys).mockImplementation((rows) =>
@@ -344,17 +357,7 @@ describe('reference month by source', () => {
 			mappingSource: 'deterministic',
 			confidence: 1
 		} as never);
-		const inserted = new QueryMock({ data: [], error: null });
-		const adminQueries = [
-			new QueryMock({ data: { id: 'import-a' }, error: null }),
-			inserted,
-			new QueryMock({ data: null, error: null })
-		];
-		mockedAdminFrom.mockImplementation(() => {
-			const query = adminQueries.shift();
-			if (!query) throw new Error('Unexpected admin query');
-			return query as never;
-		});
+		mockPersistedImport([]);
 		const formData = new FormData();
 		formData.set('reference_month', referenceMonth);
 		formData.set('account_name', 'Itaú conta');
@@ -366,7 +369,6 @@ describe('reference month by source', () => {
 			})
 		);
 		return {
-			inserted,
 			run: () =>
 				actions.confirm({
 					request: { formData: async () => formData },
@@ -378,18 +380,15 @@ describe('reference month by source', () => {
 		};
 	}
 
-	function insertedMonths(query: QueryMock) {
-		const upsert = query.calls.find((call) => call.method === 'upsert');
-		return (upsert?.args[0] as Array<{ reference_month: string }>).map(
-			(row) => row.reference_month
-		);
+	function insertedMonths() {
+		return persistedRows().map((row) => row.reference_month);
 	}
 
 	// A 60-day statement covers two months, and each row belongs to the month
 	// of its own date. Filing all of it under the month chosen at upload is
 	// what made June and July spending show up as August.
 	it('splits a statement across the months of its own rows', async () => {
-		const { inserted, run } = confirmWithRows(
+		const { run } = confirmWithRows(
 			'bank_account',
 			[{ date: '2026-06-20' }, { date: '2026-07-15' }, { date: '2026-08-03' }],
 			'2026-08'
@@ -397,14 +396,14 @@ describe('reference month by source', () => {
 
 		await run();
 
-		expect(insertedMonths(inserted)).toEqual(['2026-06', '2026-07', '2026-08']);
+		expect(insertedMonths()).toEqual(['2026-06', '2026-07', '2026-08']);
 	});
 
 	// The month typed at upload is a guess made on the day the invoice
 	// arrives, which is a month after it closed. The file knows better: its
 	// newest purchase falls on or just before the closing date.
 	it('takes the closing month from the invoice, not from the form', async () => {
-		const { inserted, run } = confirmWithRows(
+		const { run } = confirmWithRows(
 			'credit_card',
 			[{ date: '2026-07-27' }, { date: '2026-08-26' }],
 			'2026-09'
@@ -412,13 +411,13 @@ describe('reference month by source', () => {
 
 		await run();
 
-		expect(insertedMonths(inserted)).toEqual(['2026-08', '2026-08']);
+		expect(insertedMonths()).toEqual(['2026-08', '2026-08']);
 	});
 
 	// The invoice stays whole: a purchase made before the previous closing
 	// carries the same label as one made on the closing day itself.
 	it('keeps every credit card row on the same closing month', async () => {
-		const { inserted, run } = confirmWithRows(
+		const { run } = confirmWithRows(
 			'credit_card',
 			[{ date: '2026-06-26' }, { date: '2026-07-26' }],
 			'2026-08'
@@ -426,11 +425,11 @@ describe('reference month by source', () => {
 
 		await run();
 
-		expect(insertedMonths(inserted)).toEqual(['2026-07', '2026-07']);
+		expect(insertedMonths()).toEqual(['2026-07', '2026-07']);
 	});
 
 	it('falls back to the chosen month when the invoice has no usable date', async () => {
-		const { inserted, run } = confirmWithRows(
+		const { run } = confirmWithRows(
 			'credit_card',
 			[{ date: 'sem data' }, { date: '' }],
 			'2026-08'
@@ -438,329 +437,138 @@ describe('reference month by source', () => {
 
 		await run();
 
-		expect(insertedMonths(inserted)).toEqual(['2026-08', '2026-08']);
+		expect(insertedMonths()).toEqual(['2026-08', '2026-08']);
 	});
 });
 
 describe('import confirmation', () => {
-	it('inserts only new household rows, grants access, verifies persistence and classifies them', async () => {
-		const existingKeys = new QueryMock({ data: [], error: null });
-		const importRecord = new QueryMock({
-			data: { id: 'import-a' },
-			error: null
-		});
-		const insertedTransactions = new QueryMock({
-			data: [
-				{
-					id: 'tx-a',
-					amount: -10,
-					date: '2026-05-01',
-					description: 'Mercado',
-					clean_description: 'MERCADO'
-				}
-			],
-			error: null
-		});
-		const accessInsert = new QueryMock({ data: null, error: null });
-		const persisted = new QueryMock({ data: null, count: 1, error: null });
-		const completedImport = new QueryMock({ data: null, error: null });
-		const adminQueries = [
-			importRecord,
-			insertedTransactions,
-			accessInsert,
-			persisted,
-			completedImport
-		];
-		mockedAdminFrom.mockImplementation(() => {
-			const query = adminQueries.shift();
-			if (!query) throw new Error('Unexpected admin query');
-			return query as never;
-		});
-		const userSupabase = {
-			from: () => existingKeys
-		} as never;
-
-		await actions.confirm({
+	const confirmImport = (
+		existingKeys = new QueryMock({ data: [], error: null })
+	) =>
+		actions.confirm({
 			request: requestWithImport(),
 			locals: {
-				supabase: userSupabase,
+				supabase: { from: () => existingKeys },
 				safeGetSession: async () => ({ user: { id: 'user-a' } })
 			}
 		} as never);
 
-		expect(insertedTransactions.calls).toContainEqual({
-			method: 'upsert',
-			args: [
-				[
-					expect.objectContaining({
-						household_id: 'household-a',
-						source_name: 'Itaú conta',
-						import_dedup_key: 'dedup-a',
-						review_status: 'needs_review',
-						created_by_user_id: 'user-a'
-					})
-				],
-				{
-					onConflict: 'household_id,reference_month,import_dedup_key',
-					ignoreDuplicates: true
-				}
+	it('atomically persists scoped rows before classifying only the IDs returned', async () => {
+		const status = mockCompletedImport();
+
+		await confirmImport();
+
+		expect(mockedAdminRpc).toHaveBeenCalledWith('persist_bank_import', {
+			p_household_id: 'household-a',
+			p_user_id: 'user-a',
+			p_source_filename: 'texto-colado.csv',
+			p_source_type: 'bank_account',
+			p_account_name: 'Itaú conta',
+			p_reference_month: '2026-05',
+			p_rows: [
+				expect.objectContaining({
+					import_dedup_key: 'dedup-a',
+					review_status: 'needs_review'
+				})
 			]
 		});
-		expect(importRecord.calls).toContainEqual({
-			method: 'insert',
-			args: [expect.objectContaining({ account_name: 'Itaú conta' })]
-		});
-		expect(accessInsert.calls).toContainEqual({
-			method: 'insert',
-			args: [
-				[
-					{
-						transaction_id: 'tx-a',
-						user_id: 'user-a',
-						can_read: true,
-						can_edit: true
-					}
-				]
-			]
-		});
-		expect(vi.mocked(classifyTransactions)).toHaveBeenCalledWith(
+		expect(classifyTransactions).toHaveBeenCalledWith(
 			supabaseAdmin,
 			'household-a',
 			['tx-a'],
 			'user-a'
 		);
+		expect(mockedAdminFrom.mock.calls).toEqual([['transaction_imports']]);
+		expect(status.calls).toEqual([
+			{ method: 'update', args: [{ status: 'classified' }] },
+			{ method: 'eq', args: ['id', 'import-a'] },
+			{ method: 'eq', args: ['household_id', 'household-a'] }
+		]);
 	});
 
-	it('marks the import as failed and skips classification when transaction persistence fails', async () => {
-		const existingKeys = new QueryMock({ data: [], error: null });
-		const importRecord = new QueryMock({
-			data: { id: 'import-a' },
-			error: null
-		});
-		const failedUpsert = new QueryMock({
+	it('skips classification and further writes if atomic persistence fails', async () => {
+		mockedAdminRpc.mockResolvedValue({
 			data: null,
 			error: { message: 'constraint failure' }
-		});
-		const failedImport = new QueryMock({ data: null, error: null });
-		const adminQueries = [importRecord, failedUpsert, failedImport];
-		mockedAdminFrom.mockImplementation(() => {
-			const query = adminQueries.shift();
-			if (!query) throw new Error('Unexpected admin query');
-			return query as never;
-		});
-
-		const result = await actions.confirm({
-			request: requestWithImport(),
-			locals: {
-				supabase: { from: () => existingKeys } as never,
-				safeGetSession: async () => ({ user: { id: 'user-a' } })
-			}
 		} as never);
 
-		expect(result).toMatchObject({
+		expect(await confirmImport()).toMatchObject({
 			status: 500,
 			message: INTERNAL_ERROR_MESSAGE
 		});
-		expect(failedImport.calls).toContainEqual({
-			method: 'update',
-			args: [{ status: 'failed' }]
-		});
-		expect(failedImport.calls).toContainEqual({
-			method: 'eq',
-			args: ['id', 'import-a']
-		});
-		expect(vi.mocked(classifyTransactions)).not.toHaveBeenCalled();
+		expect(mockedAdminFrom).not.toHaveBeenCalled();
+		expect(classifyTransactions).not.toHaveBeenCalled();
 	});
 
-	it('finishes a duplicate-only import with zero inserted rows and no side effects', async () => {
-		const existingKeys = new QueryMock({
-			data: [{ import_dedup_key: 'dedup-a' }],
-			error: null
-		});
-		const importRecord = new QueryMock({
-			data: { id: 'import-a' },
-			error: null
-		});
-		const completedImport = new QueryMock({ data: null, error: null });
-		const adminQueries = [importRecord, completedImport];
-		mockedAdminFrom.mockImplementation(() => {
-			const query = adminQueries.shift();
-			if (!query) throw new Error('Unexpected admin query');
-			return query as never;
-		});
+	it('finishes a duplicate-only import without classifying or changing existing transactions', async () => {
+		mockPersistedImport([]);
 
-		await actions.confirm({
-			request: requestWithImport(),
-			locals: {
-				supabase: { from: () => existingKeys } as never,
-				safeGetSession: async () => ({ user: { id: 'user-a' } })
-			}
-		} as never);
+		await confirmImport(
+			new QueryMock({ data: [{ import_dedup_key: 'dedup-a' }], error: null })
+		);
 
-		expect(completedImport.calls).toContainEqual({
-			method: 'update',
-			args: [{ status: 'classified', row_count: 0 }]
-		});
-		expect(mockedAdminFrom).toHaveBeenCalledTimes(2);
-		expect(vi.mocked(classifyTransactions)).not.toHaveBeenCalled();
+		expect(persistedRows()).toEqual([]);
+		expect(mockedAdminFrom).not.toHaveBeenCalled();
+		expect(classifyTransactions).not.toHaveBeenCalled();
 	});
 
-	it('marks the import as failed when access grants cannot be persisted', async () => {
-		const existingKeys = new QueryMock({ data: [], error: null });
-		const importRecord = new QueryMock({
-			data: { id: 'import-a' },
-			error: null
-		});
-		const insertedTransactions = new QueryMock({
-			data: [
-				{
-					id: 'tx-a',
-					amount: -10,
-					date: '2026-05-01',
-					description: 'Mercado',
-					clean_description: 'MERCADO'
-				}
-			],
-			error: null
-		});
-		const failedAccess = new QueryMock({
-			data: null,
-			error: { message: 'access denied' }
-		});
-		const failedImport = new QueryMock({ data: null, error: null });
-		const adminQueries = [
-			importRecord,
-			insertedTransactions,
-			failedAccess,
-			failedImport
-		];
-		mockedAdminFrom.mockImplementation(() => adminQueries.shift() as never);
-
-		const result = await actions.confirm({
-			request: requestWithImport(),
-			locals: {
-				supabase: { from: () => existingKeys } as never,
-				safeGetSession: async () => ({ user: { id: 'user-a' } })
-			}
-		} as never);
-
-		expect(result).toMatchObject({
-			status: 500,
-			message: INTERNAL_ERROR_MESSAGE
-		});
-		expect(failedImport.calls).toContainEqual({
-			method: 'update',
-			args: [{ status: 'failed' }]
-		});
-		expect(vi.mocked(classifyTransactions)).not.toHaveBeenCalled();
-	});
-
-	it('blocks classification when the persisted transaction count does not match', async () => {
-		const existingKeys = new QueryMock({ data: [], error: null });
-		const importRecord = new QueryMock({
-			data: { id: 'import-a' },
-			error: null
-		});
-		const insertedTransactions = new QueryMock({
-			data: [
-				{
-					id: 'tx-a',
-					amount: -10,
-					date: '2026-05-01',
-					description: 'Mercado',
-					clean_description: 'MERCADO'
-				}
-			],
-			error: null
-		});
-		const accessInsert = new QueryMock({ data: null, error: null });
-		const persisted = new QueryMock({ data: null, count: 0, error: null });
-		const failedImport = new QueryMock({ data: null, error: null });
-		const adminQueries = [
-			importRecord,
-			insertedTransactions,
-			accessInsert,
-			persisted,
-			failedImport
-		];
-		mockedAdminFrom.mockImplementation(() => adminQueries.shift() as never);
-
-		const result = await actions.confirm({
-			request: requestWithImport(),
-			locals: {
-				supabase: { from: () => existingKeys } as never,
-				safeGetSession: async () => ({ user: { id: 'user-a' } })
-			}
-		} as never);
-
-		expect(result).toMatchObject({ status: 500 });
-		expect(failedImport.calls).toContainEqual({
-			method: 'update',
-			args: [{ status: 'failed' }]
-		});
-		expect(vi.mocked(classifyTransactions)).not.toHaveBeenCalled();
-	});
-
-	it('keeps imported rows recoverable and marks the import failed when classification throws', async () => {
-		const existingKeys = new QueryMock({ data: [], error: null });
-		const importRecord = new QueryMock({
-			data: { id: 'import-a' },
-			error: null
-		});
-		const insertedTransactions = new QueryMock({
-			data: [
-				{
-					id: 'tx-a',
-					amount: -10,
-					date: '2026-05-01',
-					description: 'Mercado',
-					clean_description: 'MERCADO'
-				}
-			],
-			error: null
-		});
-		const accessInsert = new QueryMock({ data: null, error: null });
-		const persisted = new QueryMock({ data: null, count: 1, error: null });
-		const failedImport = new QueryMock({ data: null, error: null });
-		const adminQueries = [
-			importRecord,
-			insertedTransactions,
-			accessInsert,
-			persisted,
-			failedImport
-		];
-		mockedAdminFrom.mockImplementation(() => adminQueries.shift() as never);
+	it('preserves the parsed import when classification fails, so saved rows remain recoverable', async () => {
+		mockPersistedImport();
 		vi.mocked(classifyTransactions).mockRejectedValue(
 			new Error('provider unavailable')
 		);
 
-		const result = await actions.confirm({
-			request: requestWithImport(),
-			locals: {
-				supabase: { from: () => existingKeys } as never,
-				safeGetSession: async () => ({ user: { id: 'user-a' } })
-			}
-		} as never);
-
-		expect(result).toMatchObject({
+		expect(await confirmImport()).toMatchObject({
 			status: 500,
 			message:
 				'As transações foram importadas, mas a classificação automática falhou. Tente classificar novamente.'
 		});
-		expect(failedImport.calls).toContainEqual({
-			method: 'update',
-			args: [{ status: 'failed' }]
-		});
+		expect(mockedAdminRpc).toHaveBeenCalledOnce();
+		expect(mockedAdminFrom).not.toHaveBeenCalled();
+		expect(suggestTransferPairs).not.toHaveBeenCalled();
+	});
+
+	it('keeps provider errors available for review without marking the import classified', async () => {
+		mockPersistedImport();
+		vi.mocked(classifyTransactions).mockResolvedValue([
+			{ id: 'tx-a', method: 'llm', needs_review: true, failed: true }
+		]);
+		await confirmImport();
+		expect(mockedAdminFrom).not.toHaveBeenCalled();
+		expect(suggestTransferPairs).toHaveBeenCalledOnce();
+	});
+
+	it('bounds URL-sized ID batches without losing IDs from a large import', async () => {
+		const ids = Array.from({ length: 1001 }, (_, index) => 'tx-' + index);
+		mockCompletedImport(ids);
+
+		await confirmImport();
+
+		const classificationBatches = vi
+			.mocked(classifyTransactions)
+			.mock.calls.map((call) => call[2]);
+		expect(classificationBatches.every((batch) => batch.length <= 100)).toBe(
+			true
+		);
+		expect(classificationBatches.flat()).toEqual(ids);
+		expect(suggestTransferPairs).toHaveBeenCalledExactlyOnceWith(
+			supabaseAdmin,
+			'household-a',
+			ids
+		);
 	});
 });
 
 describe('import access repair', () => {
+	function members(...ids: string[]) {
+		return new QueryMock({
+			data: ids.map((user_id) => ({ user_id })),
+			error: null
+		});
+	}
 	it.each(['membership', 'access lookup'] as const)(
 		'does not insert when the %s lookup fails',
 		async (failure) => {
-			vi.mocked(getHouseholdMembers).mockResolvedValue(
-				failure === 'membership' ? [] : ['user-a']
-			);
 			const transactions = new QueryMock({
 				data: [
 					{
@@ -775,7 +583,11 @@ describe('import access repair', () => {
 				data: [],
 				error: failure === 'access lookup' ? { message: 'lookup failed' } : null
 			});
-			const queries = [transactions, existing];
+			const memberLookup =
+				failure === 'membership'
+					? new QueryMock({ data: null, error: { message: 'lookup failed' } })
+					: members('user-a');
+			const queries = [transactions, memberLookup, existing];
 			mockedAdminFrom.mockImplementation(() => queries.shift() as never);
 			const result = await actions.repair_access({
 				locals: {
@@ -787,12 +599,13 @@ describe('import access repair', () => {
 				status: 500,
 				message: INTERNAL_ERROR_MESSAGE
 			});
-			expect(mockedAdminFrom).toHaveBeenCalledTimes(2);
+			expect(mockedAdminFrom).toHaveBeenCalledTimes(
+				failure === 'membership' ? 2 : 3
+			);
 		}
 	);
 
 	it('only repairs access for current members, including shared transactions', async () => {
-		vi.mocked(getHouseholdMembers).mockResolvedValue(['user-a', 'user-b']);
 		const transactions = new QueryMock({
 			data: [
 				{
@@ -817,8 +630,16 @@ describe('import access repair', () => {
 			data: [{ transaction_id: 'tx-c', user_id: 'user-a' }],
 			error: null
 		});
-		const insertion = new QueryMock({ data: null, error: null });
-		const queries = [transactions, existing, insertion];
+		const insertion = new QueryMock({
+			data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+			error: null
+		});
+		const queries = [
+			transactions,
+			members('user-a', 'user-b'),
+			existing,
+			insertion
+		];
 		mockedAdminFrom.mockImplementation(() => queries.shift() as never);
 
 		const result = await actions.repair_access({
@@ -829,9 +650,9 @@ describe('import access repair', () => {
 		} as never);
 
 		expect(result).toMatchObject({ success: true });
-		expect(insertion.calls.filter((call) => call.method === 'insert')).toEqual([
+		expect(insertion.calls.filter((call) => call.method === 'upsert')).toEqual([
 			{
-				method: 'insert',
+				method: 'upsert',
 				args: [
 					[
 						{
@@ -852,7 +673,8 @@ describe('import access repair', () => {
 							can_read: true,
 							can_edit: true
 						}
-					]
+					],
+					{ onConflict: 'transaction_id,user_id', ignoreDuplicates: true }
 				]
 			}
 		]);
@@ -872,8 +694,72 @@ describe('import access repair', () => {
 		expect(mockedAdminFrom).not.toHaveBeenCalled();
 	});
 
+	it('paginates a large household and bounds access lookups and writes', async () => {
+		const ids = Array.from({ length: 1001 }, (_, index) => `tx-${index}`);
+		const transactions = ids.map((id) => ({
+			id,
+			created_by_user_id: id === ids.at(-1) ? 'user-b' : 'user-a',
+			owner_profile: null
+		}));
+		const txPages = [
+			transactions.slice(0, 1000),
+			transactions.slice(1000),
+			[],
+			[],
+			[]
+		].map((data) => new QueryMock({ data, error: null }));
+		const accessReads = Array.from(
+			{ length: 11 },
+			() => new QueryMock({ data: [], error: null })
+		);
+		const accessWrites = accessReads.map((_, index) => {
+			const inserted = ids
+				.slice(index * 100, (index + 1) * 100)
+				.map((id) => ({ id }));
+			return new QueryMock({ data: inserted, error: null });
+		});
+		const queries = [
+			...txPages,
+			members('user-a', 'user-b'),
+			...accessReads,
+			...accessWrites
+		];
+		mockedAdminFrom.mockImplementation(() => queries.shift() as never);
+
+		const result = await actions.repair_access({
+			locals: previewLocals
+		} as never);
+
+		expect(result).toEqual({
+			success: true,
+			message: '1001 permissões adicionadas em 1001 transações'
+		});
+		expect(txPages[1].calls).toContainEqual({
+			method: 'range',
+			args: [1000, 1999]
+		});
+		for (const [index, query] of accessReads.entries()) {
+			const expectedIds = ids.slice(index * 100, (index + 1) * 100);
+			expect(query.calls).toContainEqual({
+				method: 'in',
+				args: ['transaction_id', expectedIds]
+			});
+			const [written] = accessWrites[index].calls[0].args as [
+				Array<{ transaction_id: string }>
+			];
+			expect(written.map((row) => row.transaction_id)).toEqual(expectedIds);
+		}
+		expect(accessWrites.at(-1)?.calls[0].args[0]).toEqual([
+			{
+				transaction_id: 'tx-1000',
+				user_id: 'user-b',
+				can_read: true,
+				can_edit: true
+			}
+		]);
+	});
+
 	it('surfaces access repair persistence failures with the calculated permissions', async () => {
-		vi.mocked(getHouseholdMembers).mockResolvedValue(['user-a', 'user-b']);
 		const transactions = new QueryMock({
 			data: [
 				{
@@ -889,7 +775,12 @@ describe('import access repair', () => {
 			data: null,
 			error: { message: 'repair insert failed' }
 		});
-		const queries = [transactions, existing, insertion];
+		const queries = [
+			transactions,
+			members('user-a', 'user-b'),
+			existing,
+			insertion
+		];
 		mockedAdminFrom.mockImplementation(() => queries.shift() as never);
 
 		const result = await actions.repair_access({
@@ -904,7 +795,7 @@ describe('import access repair', () => {
 			message: INTERNAL_ERROR_MESSAGE
 		});
 		expect(insertion.calls).toContainEqual({
-			method: 'insert',
+			method: 'upsert',
 			args: [
 				[
 					{
@@ -919,7 +810,8 @@ describe('import access repair', () => {
 						can_read: true,
 						can_edit: true
 					}
-				]
+				],
+				{ onConflict: 'transaction_id,user_id', ignoreDuplicates: true }
 			]
 		});
 	});
@@ -940,34 +832,6 @@ describe('reviewed preview token', () => {
 		formData.set('preview_token', 'signed-token');
 		for (const [key, value] of Object.entries(extra)) formData.set(key, value);
 		return { formData: async () => formData } as never;
-	}
-
-	function queueSuccessfulWrites() {
-		const queries = [
-			new QueryMock({ data: { id: 'import-a' }, error: null }),
-			new QueryMock({
-				data: [
-					{
-						id: 'tx-a',
-						amount: -10,
-						date: '2026-05-01',
-						description: 'Mercado',
-						clean_description: 'MERCADO'
-					}
-				],
-				error: null
-			}),
-			new QueryMock({ data: null, error: null }),
-			new QueryMock({ data: null, count: 1, error: null }),
-			new QueryMock({ data: null, error: null })
-		];
-		const upsert = queries[1];
-		mockedAdminFrom.mockImplementation(() => {
-			const query = queries.shift();
-			if (!query) throw new Error('Unexpected admin query');
-			return query as never;
-		});
-		return upsert;
 	}
 
 	function confirmAs(request: never) {
@@ -993,26 +857,22 @@ describe('reviewed preview token', () => {
 			accountName: 'Itaú conta',
 			rows: [reviewedRow]
 		});
-		const upsert = queueSuccessfulWrites();
+		mockCompletedImport();
 
 		await confirmAs(requestWithToken());
 
 		expect(resolveImportMapping).not.toHaveBeenCalled();
 		expect(extractRowsFromText).not.toHaveBeenCalled();
 		expect(extractTextFromPdf).not.toHaveBeenCalled();
-		expect(upsert.calls).toContainEqual({
-			method: 'upsert',
-			args: [
-				[
-					expect.objectContaining({
-						description: 'Mercado',
-						source_type: 'bank_account',
-						source_name: 'Itaú conta'
-					})
-				],
-				expect.anything()
-			]
-		});
+		expect(mockedAdminRpc).toHaveBeenCalledWith(
+			'persist_bank_import',
+			expect.objectContaining({
+				p_source_type: 'bank_account',
+				p_source_filename: 'itau_extrato.pdf',
+				p_account_name: 'Itaú conta',
+				p_rows: [expect.objectContaining({ description: 'Mercado' })]
+			})
+		);
 	});
 
 	it('ignores a token issued to another user and extracts the upload as before', async () => {
@@ -1026,7 +886,7 @@ describe('reviewed preview token', () => {
 			accountName: 'Conta do outro',
 			rows: [{ ...reviewedRow, description: 'Do outro usuário' }]
 		});
-		queueSuccessfulWrites();
+		mockCompletedImport();
 
 		await confirmAs(
 			requestWithToken({
@@ -1050,7 +910,7 @@ describe('reviewed preview token', () => {
 			rows: [reviewedRow]
 		});
 
-		queueSuccessfulWrites();
+		mockCompletedImport();
 
 		await confirmAs(
 			requestWithToken({
@@ -1127,34 +987,6 @@ describe('cross-source duplicates', () => {
 		review_status: 'confirmed'
 	};
 
-	function queueWrites() {
-		const queries = [
-			new QueryMock({ data: { id: 'import-a' }, error: null }),
-			new QueryMock({
-				data: [
-					{
-						id: 'tx-a',
-						amount: -10,
-						date: '2026-05-01',
-						description: 'Mercado',
-						clean_description: 'MERCADO'
-					}
-				],
-				error: null
-			}),
-			new QueryMock({ data: null, error: null }),
-			new QueryMock({ data: null, count: 1, error: null }),
-			new QueryMock({ data: null, error: null })
-		];
-		const upsert = queries[1];
-		mockedAdminFrom.mockImplementation(() => {
-			const query = queries.shift();
-			if (!query) throw new Error('Unexpected admin query');
-			return query as never;
-		});
-		return upsert;
-	}
-
 	const sessionLocals = (existing: unknown[]) => ({
 		supabase: {
 			from: () => new QueryMock({ data: existing, error: null })
@@ -1163,18 +995,14 @@ describe('cross-source duplicates', () => {
 	});
 
 	it('imports a row another source already recorded as ignored, with the reason', async () => {
-		const upsert = queueWrites();
+		mockCompletedImport();
 
 		await actions.confirm({
 			request: requestWithImport(),
 			locals: sessionLocals([storedElsewhere])
 		} as never);
 
-		const inserted = (
-			upsert.calls.find((call) => call.method === 'upsert')?.args[0] as Array<
-				Record<string, unknown>
-			>
-		)[0];
+		const [inserted] = persistedRows();
 		expect(inserted).toMatchObject({
 			review_status: 'ignored',
 			classification_method: 'system',
@@ -1188,18 +1016,14 @@ describe('cross-source duplicates', () => {
 	});
 
 	it('imports a row with nothing similar stored as a normal row to review', async () => {
-		const upsert = queueWrites();
+		mockCompletedImport();
 
 		await actions.confirm({
 			request: requestWithImport(),
 			locals: sessionLocals([])
 		} as never);
 
-		const inserted = (
-			upsert.calls.find((call) => call.method === 'upsert')?.args[0] as Array<
-				Record<string, unknown>
-			>
-		)[0];
+		const [inserted] = persistedRows();
 		expect(inserted).toMatchObject({
 			review_status: 'needs_review',
 			classification_method: 'imported',
@@ -1208,7 +1032,7 @@ describe('cross-source duplicates', () => {
 	});
 
 	it('suggests transfers between the own accounts once the rows are written', async () => {
-		queueWrites();
+		mockCompletedImport();
 
 		await actions.confirm({
 			request: requestWithImport(),

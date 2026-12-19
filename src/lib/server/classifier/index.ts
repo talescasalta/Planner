@@ -124,15 +124,12 @@ function buildTaxonomy(categories: CategoryOption[]) {
 		.join('\n');
 }
 
-export async function classifyTransactions(
+async function readPendingTransactions(
 	supabase: SupabaseClient<Database>,
 	householdId: string,
-	transactionIds: string[],
-	userId: string
-): Promise<Array<{ id: string; method: string; needs_review: boolean }>> {
-	if (transactionIds.length === 0) return [];
-
-	const { data: transactions } = await supabase
+	transactionIds: string[]
+) {
+	const { data: transactions, error: readError } = await supabase
 		.from('transactions')
 		.select(
 			'id, description, clean_description, merchant, amount, date, household_id, source_type'
@@ -141,9 +138,44 @@ export async function classifyTransactions(
 		.eq('household_id', householdId)
 		.eq('review_status', 'needs_review');
 
-	if (!transactions || transactions.length === 0) return [];
+	if (readError) throw readError;
+	return transactions ?? [];
+}
 
-	const [{ data: categories }, rules, excludedCategoryIds] = await Promise.all([
+type ClassificationResult = {
+	id: string;
+	method: string;
+	needs_review: boolean;
+	failed?: boolean;
+};
+
+function llmResult(row: LlmClassification): ClassificationResult {
+	const result = { id: row.id, method: 'llm', needs_review: row.needs_review };
+	return row.patch.classification_suggestion?.type === 'error'
+		? { ...result, failed: true }
+		: result;
+}
+
+export async function classifyTransactions(
+	supabase: SupabaseClient<Database>,
+	householdId: string,
+	transactionIds: string[],
+	userId: string
+): Promise<ClassificationResult[]> {
+	if (transactionIds.length === 0) return [];
+
+	const transactions = await readPendingTransactions(
+		supabase,
+		householdId,
+		transactionIds
+	);
+	if (transactions.length === 0) return [];
+
+	const [
+		{ data: categories, error: categoryError },
+		rules,
+		excludedCategoryIds
+	] = await Promise.all([
 		supabase
 			.from('categories')
 			.select('id, name, parent_id, created_by_user_id, financial_treatment')
@@ -153,8 +185,8 @@ export async function classifyTransactions(
 		loadUserCategoryExclusions(supabase, householdId, userId)
 	]);
 
-	const results: Array<{ id: string; method: string; needs_review: boolean }> =
-		[];
+	if (categoryError) throw categoryError;
+	const results: ClassificationResult[] = [];
 	const updates: Array<{ id: string; patch: TxUpdate }> = [];
 	const uncategorizedTxs: TxRow[] = [];
 
@@ -202,7 +234,7 @@ export async function classifyTransactions(
 			);
 			for (const r of chunkResults) {
 				updates.push({ id: r.id, patch: r.patch });
-				results.push({ id: r.id, method: 'llm', needs_review: r.needs_review });
+				results.push(llmResult(r));
 			}
 		}
 	}

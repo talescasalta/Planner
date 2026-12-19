@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '$lib/server/supabase';
 import { brazilToday } from './brazil-date';
-import { selectAll } from '$lib/server/supabase-paging';
+import { selectAllStrict } from '$lib/server/supabase-paging';
 import type { CdiRate } from './investment-returns';
 
 // CDI comes from the Banco Central's open SGS API (series 12, "taxa CDI ao
@@ -108,7 +108,7 @@ export async function loadCdiRates(
 	to: string
 ): Promise<CdiRate[]> {
 	// rate_date is the primary key, so ordering by it makes the ranges stable.
-	const rows = await selectAll<{ rate_date: string; rate: number }>(
+	const rows = await selectAllStrict<{ rate_date: string; rate: number }>(
 		'cdi_daily_rates',
 		(pageFrom, pageTo) =>
 			supabaseAdmin

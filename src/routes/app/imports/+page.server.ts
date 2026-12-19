@@ -1,6 +1,7 @@
 import type { PageServerLoad, Actions } from './$types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '$lib/types/database';
+import { z } from 'zod';
 import {
 	assignImportDedupKeys,
 	detectMapping,
@@ -333,10 +334,10 @@ async function resolveImportInput(
 
 	return null;
 }
-import { getUserHouseholdId, getHouseholdMembers } from '$lib/server/household';
+import { getUserHouseholdId } from '$lib/server/household';
 import { classifyTransactions } from '$lib/server/classifier';
 import { supabaseAdmin } from '$lib/server/supabase';
-import { INTERNAL_ERROR_MESSAGE, logInternalError } from '$lib/server/errors';
+import { logInternalError } from '$lib/server/errors';
 import { isHouseholdAdmin } from '$lib/server/access';
 import { fail, redirect } from '@sveltejs/kit';
 
@@ -371,21 +372,27 @@ async function loadExistingForRange(
 	);
 }
 
-async function markImportFailed(importId: string, message: string) {
-	console.error('[imports/confirm]', message);
-	await supabaseAdmin
+async function updateImportStatus(importId: string, householdId: string) {
+	const { error } = await supabaseAdmin
 		.from('transaction_imports')
-		.update({ status: 'failed' })
-		.eq('id', importId);
+		.update({ status: 'classified' })
+		.eq('id', importId)
+		.eq('household_id', householdId);
+	return error ? logInternalError('app/imports', error) : null;
 }
 
-type InsertedTransaction = {
-	id: string;
-	amount: number;
-	date: string;
-	description: string;
-	clean_description: string | null;
-};
+const bankImportResult = z.object({
+	import_id: z.string(),
+	transaction_ids: z.array(z.string())
+});
+
+// UUIDs in PostgREST .in() filters travel in the URL.
+function* batches<T>(rows: T[]) {
+	const batchSize = 100;
+	for (let start = 0; start < rows.length; start += batchSize) {
+		yield rows.slice(start, start + batchSize);
+	}
+}
 
 // A row another source already recorded is kept, but out of the totals and
 // marked, so nothing is lost and one click brings it back.
@@ -413,154 +420,76 @@ function importStatusFields(row: KeyedRow) {
 
 function buildTransactionInserts(
 	rows: KeyedRow[],
-	householdId: string,
-	userId: string,
 	sourceType: CsvSourceType,
-	referenceMonth: string,
-	accountName: string
+	referenceMonth: string
 ) {
 	// Derived here rather than trusted from the form, so the month written is
 	// the one the file supports no matter what the confirm posted.
 	const month = invoiceClosingMonth(sourceType, rows, referenceMonth);
 	return rows.map((row) => ({
-		household_id: householdId,
 		date: row.date,
 		description: row.description,
 		clean_description: row.clean_description,
 		amount: row.amount,
 		currency: row.currency,
-		source_type: sourceType,
-		source_name: accountName,
 		reference_month: resolveReferenceMonth(sourceType, row.date, month),
 		import_dedup_key: row.dedup_key,
 		installment_number: row.installment_number ?? null,
 		installment_total: row.installment_total ?? null,
 		installment_group_key: row.installment_group_key ?? null,
-		...importStatusFields(row),
-		created_by_user_id: userId
+		...importStatusFields(row)
 	}));
 }
 
-async function persistImportTransactions(
+async function persistBankImport(
 	rows: KeyedRow[],
 	householdId: string,
 	userId: string,
-	sourceType: CsvSourceType,
 	referenceMonth: string,
-	accountName: string
-): Promise<
-	{ insertedTransactions: InsertedTransaction[] } | { errorMessage: string }
-> {
-	const inserts = buildTransactionInserts(
-		rows,
-		householdId,
-		userId,
-		sourceType,
-		referenceMonth,
-		accountName
-	);
-	const { data, error } = await supabaseAdmin
-		.from('transactions')
-		.upsert(inserts, {
-			onConflict: 'household_id,reference_month,import_dedup_key',
-			ignoreDuplicates: true
-		})
-		.select('id, amount, date, description, clean_description');
-	if (error) return { errorMessage: error.message };
-	if (!data) {
-		return {
-			errorMessage:
-				'A importação não conseguiu confirmar as transações gravadas. Tente novamente.'
-		};
-	}
-	return { insertedTransactions: data };
+	resolved: ResolvedImportInput
+) {
+	const { data, error } = await supabaseAdmin.rpc('persist_bank_import', {
+		p_household_id: householdId,
+		p_user_id: userId,
+		p_source_filename: resolved.sourceName,
+		p_source_type: resolved.sourceType,
+		p_account_name: resolved.accountName,
+		p_reference_month: referenceMonth,
+		p_rows: buildTransactionInserts(rows, resolved.sourceType, referenceMonth)
+	});
+	if (error) throw error;
+	return bankImportResult.parse(data);
 }
 
-async function grantImportedTransactionAccess(
-	transactions: InsertedTransaction[],
+async function completeBankImport(
+	{
+		import_id: importId,
+		transaction_ids: insertedIds
+	}: z.infer<typeof bankImportResult>,
+	householdId: string,
 	userId: string
 ): Promise<string | null> {
-	if (transactions.length === 0) return null;
-	const { error } = await supabaseAdmin.from('transaction_access').insert(
-		transactions.map((transaction) => ({
-			transaction_id: transaction.id,
-			user_id: userId,
-			can_read: true,
-			can_edit: true
-		}))
-	);
-	return error?.message ?? null;
-}
-
-async function verifyImportedTransactions(
-	transactionIds: string[],
-	householdId: string
-): Promise<boolean> {
-	if (transactionIds.length === 0) return true;
-	const { count, error } = await supabaseAdmin
-		.from('transactions')
-		.select('id', { count: 'exact', head: true })
-		.in('id', transactionIds)
-		.eq('household_id', householdId);
-	return !error && count === transactionIds.length;
-}
-
-async function importAndClassifyRows(
-	rows: KeyedRow[],
-	householdId: string,
-	userId: string,
-	sourceType: CsvSourceType,
-	referenceMonth: string,
-	importId: string,
-	accountName: string
-): Promise<{ insertedCount: number } | { errorMessage: string }> {
-	const persisted = await persistImportTransactions(
-		rows,
-		householdId,
-		userId,
-		sourceType,
-		referenceMonth,
-		accountName
-	);
-	if ('errorMessage' in persisted) {
-		await markImportFailed(
-			importId,
-			`transactions insert failed: ${persisted.errorMessage}`
-		);
-		return { errorMessage: INTERNAL_ERROR_MESSAGE };
-	}
-	const insertedTransactions = persisted.insertedTransactions;
-	const accessError = await grantImportedTransactionAccess(
-		insertedTransactions,
-		userId
-	);
-	if (accessError) {
-		await markImportFailed(
-			importId,
-			`transaction_access insert failed: ${accessError}`
-		);
-		return { errorMessage: INTERNAL_ERROR_MESSAGE };
-	}
-	const insertedIds = insertedTransactions.map((transaction) => transaction.id);
-	if (insertedIds.length === 0) return { insertedCount: 0 };
-	if (!(await verifyImportedTransactions(insertedIds, householdId))) {
-		await markImportFailed(importId, 'persisted transaction count mismatch');
-		return {
-			errorMessage:
-				'A importação não encontrou as transações recém-gravadas. Nada foi classificado.'
-		};
-	}
+	if (insertedIds.length === 0) return null;
+	let incomplete = false;
 	try {
-		await classifyTransactions(supabaseAdmin, householdId, insertedIds, userId);
+		for (const ids of batches(insertedIds)) {
+			const results = await classifyTransactions(
+				supabaseAdmin,
+				householdId,
+				ids,
+				userId
+			);
+			if (results.some((row) => row.failed)) incomplete = true;
+		}
 	} catch (error) {
-		await markImportFailed(importId, `classification failed: ${String(error)}`);
-		return {
-			errorMessage:
-				'As transações foram importadas, mas a classificação automática falhou. Tente classificar novamente.'
-		};
+		logInternalError('app/imports/classify', error);
+		return 'As transações foram importadas, mas a classificação automática falhou. Tente classificar novamente.';
 	}
 	await suggestTransferPairs(supabaseAdmin, householdId, insertedIds);
-	return { insertedCount: insertedTransactions.length };
+	// A provider outage leaves reviewable rows saved. Keep the batch parsed
+	// and the usual redirect to transactions, including installs without AI.
+	if (incomplete) return null;
+	return updateImportStatus(importId, householdId);
 }
 
 type RepairTransaction = {
@@ -600,6 +529,84 @@ function missingAccessRows(
 		}
 	}
 	return rows;
+}
+
+async function loadRepairTransactions(householdId: string) {
+	const transactions = await selectAllStrict(
+		'transações para reparar',
+		(start, end) =>
+			supabaseAdmin
+				.from('transactions')
+				.select(
+					'id, created_by_user_id, owner_profile:financial_profiles!transactions_owner_profile_id_fkey ( type, user_id )'
+				)
+				.eq('household_id', householdId)
+				.order('id')
+				.range(start, end)
+	);
+	return transactions as unknown as RepairTransaction[];
+}
+
+async function loadRepairMemberIds(householdId: string) {
+	const rows = await selectAllStrict<{ user_id: string }>(
+		'membros para reparar',
+		(start, end) =>
+			supabaseAdmin
+				.from('household_members')
+				.select('user_id')
+				.eq('household_id', householdId)
+				.order('user_id')
+				.range(start, end)
+	);
+	return new Set(rows.map((member) => member.user_id));
+}
+
+async function loadExistingAccess(transactionIds: string[]) {
+	const existing = new Set<string>();
+	for (const ids of batches(transactionIds)) {
+		const rows = await selectAllStrict<{
+			transaction_id: string;
+			user_id: string;
+		}>('permissões existentes', (start, end) =>
+			supabaseAdmin
+				.from('transaction_access')
+				.select('transaction_id, user_id')
+				.in('transaction_id', ids)
+				.order('id')
+				.range(start, end)
+		);
+		for (const row of rows)
+			existing.add(`${row.transaction_id}|${row.user_id}`);
+	}
+	return existing;
+}
+
+async function repairHouseholdAccess(householdId: string, adminId: string) {
+	const transactions = await loadRepairTransactions(householdId);
+	if (transactions.length === 0) return 'Nenhuma transação para reparar';
+
+	const householdMembers = await loadRepairMemberIds(householdId);
+	if (!householdMembers.has(adminId))
+		throw new Error('Repair admin is no longer a member');
+	const existing = await loadExistingAccess(
+		transactions.map((transaction) => transaction.id)
+	);
+	const missing = missingAccessRows(transactions, householdMembers, existing);
+	if (missing.length === 0) return 'Acesso já estava completo';
+
+	let inserted = 0;
+	for (const rows of batches(missing)) {
+		const { data, error } = await supabaseAdmin
+			.from('transaction_access')
+			.upsert(rows, {
+				onConflict: 'transaction_id,user_id',
+				ignoreDuplicates: true
+			})
+			.select('id');
+		if (error) throw error;
+		inserted += data.length;
+	}
+	return `${inserted} permissões adicionadas em ${transactions.length} transações`;
 }
 
 // Checked before anything is read or written. Confirming classifies the new
@@ -763,59 +770,36 @@ export const actions: Actions = {
 			return fail(400, { success: false, message: input.error });
 		}
 		const { resolved } = input;
-		const rows = assignImportDedupKeys(resolved.rows);
-
-		const { data: importRecord, error: importError } = await supabaseAdmin
-			.from('transaction_imports')
-			.insert({
-				household_id: householdId,
-				created_by_user_id: user.id,
-				source_filename: resolved.sourceName,
-				source_type: resolved.sourceType,
-				account_name: resolved.accountName,
-				status: 'parsed',
-				row_count: rows.length,
-				reference_month: referenceMonth
-			})
-			.select()
-			.single();
-
-		if (importError || !importRecord) {
-			return fail(500, {
-				success: false,
-				message: logInternalError(
-					'app/imports',
-					importError ?? 'import insert returned no row'
-				)
-			});
-		}
-
-		const newRows = planImport(
-			rows,
-			await loadExistingForRange(supabase, householdId, rows),
-			{ accountName: resolved.accountName, sourceType: resolved.sourceType }
-		).toInsert;
-
-		let insertedCount = 0;
-		if (newRows.length > 0) {
-			const result = await importAndClassifyRows(
-				newRows,
+		try {
+			const rows = assignImportDedupKeys(resolved.rows);
+			const plan = planImport(
+				rows,
+				await loadExistingForRange(supabase, householdId, rows),
+				{
+					accountName: resolved.accountName,
+					sourceType: resolved.sourceType
+				}
+			);
+			const persisted = await persistBankImport(
+				plan.toInsert,
 				householdId,
 				user.id,
-				resolved.sourceType,
 				referenceMonth,
-				importRecord.id,
-				resolved.accountName
+				resolved
 			);
-			if ('errorMessage' in result)
-				return fail(500, { success: false, message: result.errorMessage });
-			insertedCount = result.insertedCount;
+			const errorMessage = await completeBankImport(
+				persisted,
+				householdId,
+				user.id
+			);
+			if (errorMessage)
+				return fail(500, { success: false, message: errorMessage });
+		} catch (error) {
+			return fail(500, {
+				success: false,
+				message: logInternalError('app/imports', error)
+			});
 		}
-
-		await supabaseAdmin
-			.from('transaction_imports')
-			.update({ status: 'classified', row_count: insertedCount })
-			.eq('id', importRecord.id);
 
 		redirect(303, '/app/transactions');
 	},
@@ -836,70 +820,16 @@ export const actions: Actions = {
 			});
 		}
 
-		const { data: txs, error: txErr } = await supabaseAdmin
-			.from('transactions')
-			.select(
-				'id, created_by_user_id, owner_profile:financial_profiles!transactions_owner_profile_id_fkey ( type, user_id )'
-			)
-			.eq('household_id', householdId);
-		if (txErr)
+		try {
+			return {
+				success: true,
+				message: await repairHouseholdAccess(householdId, user.id)
+			};
+		} catch (error) {
 			return fail(500, {
 				success: false,
-				message: logInternalError('app/imports', txErr)
+				message: logInternalError('app/imports', error)
 			});
-
-		const txIds = txs.map((t) => t.id);
-		if (txIds.length === 0) {
-			return { success: true, message: 'Nenhuma transação para reparar' };
 		}
-
-		const { data: existing, error: existingErr } = await supabaseAdmin
-			.from('transaction_access')
-			.select('transaction_id, user_id')
-			.in('transaction_id', txIds);
-		if (existingErr)
-			return fail(500, {
-				success: false,
-				message: logInternalError('app/imports', existingErr)
-			});
-
-		const existingSet = new Set(
-			existing.map((r) => `${r.transaction_id}|${r.user_id}`)
-		);
-
-		const householdMembers = new Set(
-			await getHouseholdMembers(supabaseAdmin, householdId)
-		);
-		if (householdMembers.size === 0)
-			return fail(500, {
-				success: false,
-				message: logInternalError(
-					'app/imports',
-					new Error('Membership lookup returned no members')
-				)
-			});
-		const toInsert = missingAccessRows(
-			txs as unknown as RepairTransaction[],
-			householdMembers,
-			existingSet
-		);
-
-		if (toInsert.length === 0) {
-			return { success: true, message: 'Acesso já estava completo' };
-		}
-
-		const { error: insErr } = await supabaseAdmin
-			.from('transaction_access')
-			.insert(toInsert);
-		if (insErr)
-			return fail(500, {
-				success: false,
-				message: logInternalError('app/imports', insErr)
-			});
-
-		return {
-			success: true,
-			message: `${toInsert.length} permissões adicionadas em ${txIds.length} transações`
-		};
 	}
 };
