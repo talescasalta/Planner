@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import WealthEvolution from '$lib/components/charts/WealthEvolution.svelte';
 	import ReturnGauge from '$lib/components/charts/ReturnGauge.svelte';
 	import AppliedVsGrossChart from '$lib/components/charts/AppliedVsGrossChart.svelte';
 	import { classColor } from '$lib/investments/classes';
@@ -26,12 +28,15 @@
 	// Splitting them keeps each half short enough to read without scrolling
 	// past the answer.
 	type Period = 'dia' | 'mes' | 'ano';
-	type View = Period | 'historico';
-	let view = $state<View>('mes');
+	type View = Period | 'historico' | 'evolucao';
+	let view = $derived<View>(
+		page.url.searchParams.get('view') === 'evolucao' ? 'evolucao' : 'mes'
+	);
 	const VIEWS = [
 		{ id: 'dia', label: 'Dia' },
 		{ id: 'mes', label: 'Mês' },
 		{ id: 'ano', label: 'Ano' },
+		{ id: 'evolucao', label: 'Evolução' },
 		{ id: 'historico', label: 'Histórico' }
 	] as const;
 
@@ -41,7 +46,9 @@
 	let ownerFilter: 'todos' | 'meus' = $state('todos');
 	let onlyMovers = $state(true);
 
-	let periodKind = $derived<Period>(view === 'historico' ? 'mes' : view);
+	let periodKind = $derived<Period>(
+		view === 'historico' || view === 'evolucao' ? 'mes' : view
+	);
 	let periods = $derived(
 		periodKind === 'dia'
 			? data.days
@@ -134,7 +141,7 @@
 <div class="mx-auto max-w-6xl space-y-6 p-4">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div
-			class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-sm"
+			class="inline-flex flex-wrap rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-sm"
 			role="tablist"
 			aria-label="Período do rendimento"
 		>
@@ -152,8 +159,9 @@
 				</button>
 			{/each}
 		</div>
-		{#if data.owners.length > 1}
+		{#if data.owners.length > 1 || (view === 'evolucao' && !data.owners.includes(data.currentUserId) && data.owners.length)}
 			<select
+				aria-label="Titular dos investimentos"
 				bind:value={ownerFilter}
 				class="rounded border border-gray-300 px-2 py-1 text-sm text-gray-700"
 			>
@@ -173,6 +181,10 @@
 				href={resolve('/app/investments/import')}>Importar agora</a
 			>.
 		</div>
+	{:else if view === 'evolucao'}
+		<WealthEvolution
+			history={ownerFilter === 'meus' ? data.personalWealth : data.wealth}
+		/>
 	{:else if view !== 'historico'}
 		<!-- ======================= DIA / MÊS / ANO ======================= -->
 		<div class="flex flex-wrap gap-2">

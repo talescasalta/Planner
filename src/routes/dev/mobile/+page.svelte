@@ -13,6 +13,8 @@
 	import RulesPage from '../../app/rules/+page.svelte';
 	import InstallmentsPage from '../../app/installments/+page.svelte';
 	import DashboardPage from '../../app/+page.svelte';
+	import WealthEvolution from '$lib/components/charts/WealthEvolution.svelte';
+	import { wealthFixture } from './wealth-fixture';
 	import AppliedVsGrossChart from '$lib/components/charts/AppliedVsGrossChart.svelte';
 	import ImportsPage from '../../app/imports/+page.svelte';
 	import NewTransactionPage from '../../app/transactions/new/+page.svelte';
@@ -41,6 +43,7 @@
 		'sheet',
 		'ui',
 		'dashboard',
+		'wealth',
 		'dashboard-empty',
 		'dashboard-new',
 		'empty-states',
@@ -96,6 +99,8 @@
 			<InstallmentsPage data={{ ...installmentsData, months: [] }} />
 			<RulesPage data={{ ...rulesData, rules: [] }} />
 		</div>
+	{:else if view === 'wealth'}
+		<WealthEvolution history={wealthFixture} />
 	{:else if view === 'chart'}
 		<div class="rounded-lg bg-surface p-4 shadow">
 			<AppliedVsGrossChart data={appliedVsGrossData} />

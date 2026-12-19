@@ -1,0 +1,291 @@
+import {
+	classifyEvent,
+	deriveQuantity,
+	restatementGap,
+	type EventRow,
+	type SnapshotRow,
+	type QuoteRow
+} from './investment-positions';
+import {
+	monthWindow,
+	recentMonths,
+	modifiedDietz,
+	type PeriodWindow
+} from './investment-monthly';
+import { computeCostBasis, type TaxAssetRow } from './investment-tax';
+import { cdiFactor, type CdiRate } from './investment-returns';
+import { income, type WealthMonth } from '../investments/wealth';
+
+interface Rows {
+	assets: (TaxAssetRow & { owner_user_id: string })[];
+	events: EventRow[];
+	snapshots: SnapshotRow[];
+	quotes: QuoteRow[];
+}
+type Flow = { date: string; amount: number };
+function empty(month: string): WealthMonth {
+	return {
+		month,
+		opening: 0,
+		closing: 0,
+		purchases: 0,
+		withdrawals: 0,
+		dividends: 0,
+		interest: 0,
+		otherIncome: 0,
+		realized: 0,
+		gain: 0,
+		gaps: 0,
+		measured: 0,
+		rate: null,
+		cdi: null
+	};
+}
+function group<T extends { asset_id: string }>(rows: T[]) {
+	const groups = new Map<string, T[]>();
+	for (const row of rows) {
+		const list = groups.get(row.asset_id) ?? [];
+		list.push(row);
+		groups.set(row.asset_id, list);
+	}
+	return groups;
+}
+
+function cashEvent(event: EventRow) {
+	const effect = classifyEvent(event);
+	if (effect === 'unknown') return 'invalid';
+	if (effect === 'quantity' && event.quantity === null) return 'invalid';
+	if (effect !== 'quantity' && effect !== 'cost_basis' && effect !== 'income')
+		return null;
+	if (effect !== 'quantity' && event.direction !== 'credit') return 'invalid';
+	return effect;
+}
+function movements(events: EventRow[], m: WealthMonth) {
+	const flows: Flow[] = [];
+	let delta = 0,
+		invalid = false;
+	for (const event of events) {
+		const effect = cashEvent(event);
+		if (effect === 'invalid') {
+			invalid = true;
+			continue;
+		}
+		if (!effect) continue;
+		const sign = event.direction === 'credit' ? 1 : -1;
+		if (effect === 'quantity') delta += sign * Number(event.quantity);
+		const value = event.total_value ?? 0;
+		if (!value) {
+			if (
+				!/desdobro|grupamento|bonifica|fração em ativos/i.test(event.event_type)
+			)
+				invalid = true;
+			continue;
+		}
+		const amount = effect === 'quantity' ? sign * value : -value;
+		flows.push({ date: event.event_date, amount });
+		if (effect === 'income') addIncome(m, event.event_type, value);
+		else if (amount > 0) m.purchases += amount;
+		else m.withdrawals -= amount;
+	}
+	return { flows, delta, invalid };
+}
+function addIncome(m: WealthMonth, type: string, value: number) {
+	if (/dividendo/i.test(type)) m.dividends += value;
+	else if (/juros/i.test(type)) m.interest += value;
+	else m.otherIncome += value;
+}
+
+function prepare(
+	asset: Rows['assets'][number],
+	events: EventRow[],
+	snapshots: SnapshotRow[],
+	quotes: QuoteRow[]
+) {
+	const settled = events
+		.filter((e) => e.source !== 'b3_negociacao')
+		.sort((a, b) => a.event_date.localeCompare(b.event_date));
+	const marks = quotes.slice();
+	for (const s of snapshots) {
+		if (s.quantity > 0)
+			marks.push({
+				asset_id: asset.id,
+				quote_date: s.snapshot_date,
+				price: s.close_price ?? s.net_value / s.quantity
+			});
+	}
+	marks.sort((a, b) => a.quote_date.localeCompare(b.quote_date));
+	const { sales } = computeCostBasis(asset, settled);
+	return { asset, settled, snapshots, marks, sales };
+}
+type Holding = ReturnType<typeof prepare>;
+function mark(h: Holding, date: string) {
+	const q = deriveQuantity(h.asset.id, h.snapshots, h.settled, date).quantity;
+	if (!q) return { quantity: 0, value: 0 };
+	const last = h.marks.findLast((row) => row.quote_date <= date);
+	const usable =
+		last &&
+		last.price > 0 &&
+		Date.parse(date) - Date.parse(last.quote_date) <= 12 * 86400000;
+	return { quantity: q, value: usable ? q * last.price : null };
+}
+
+function realizedGain(
+	h: Holding,
+	window: PeriodWindow,
+	opening: number,
+	withdrawals: number
+) {
+	if (!withdrawals) return 0;
+	const sales = h.sales.filter(
+		(s) => s.date > window.start && s.date <= window.end
+	);
+	if (!sales.length || sales.some((s) => s.costBasis <= 0)) return null;
+	if (
+		Math.abs(sales.reduce((n, s) => n + s.saleValue, 0) - withdrawals) > 0.005
+	)
+		return null;
+	const asset = h.asset;
+	const seeded =
+		asset.override_date && asset.override_date > window.start
+			? { ...asset, override_quantity: null, override_total_cost: null }
+			: asset;
+	const { cost } = computeCostBasis(
+		seeded,
+		h.settled.filter((e) => e.event_date <= window.start)
+	);
+	if (
+		Math.abs(cost.quantity - opening) > 1e-7 ||
+		(opening > 0 && cost.totalCost <= 0)
+	)
+		return null;
+	return sales.reduce((n, s) => n + s.gain, 0);
+}
+
+function hasGap(
+	h: Holding,
+	window: PeriodWindow,
+	move: ReturnType<typeof movements>,
+	change: number
+) {
+	return (
+		move.invalid ||
+		Math.abs(move.delta - change) > 1e-7 ||
+		!!restatementGap(
+			h.asset.id,
+			h.snapshots,
+			h.settled,
+			window.start,
+			window.end
+		)
+	);
+}
+function combine(a: number | null, b: number | null) {
+	return a === null || b === null ? null : a + b;
+}
+function addHolding(
+	h: Holding,
+	window: PeriodWindow,
+	m: WealthMonth,
+	flows: Flow[]
+) {
+	const start = mark(h, window.start),
+		end = mark(h, window.end);
+	const events = h.settled.filter(
+		(e) => e.event_date > window.start && e.event_date <= window.end
+	);
+	if (start.quantity + end.quantity === 0 && !events.length) return;
+	m.opening += start.value ?? 0;
+	m.closing += end.value ?? 0;
+	const part = empty(m.month);
+	const move = movements(events, part);
+	m.purchases += part.purchases;
+	m.withdrawals += part.withdrawals;
+	m.dividends += part.dividends;
+	m.interest += part.interest;
+	m.otherIncome += part.otherIncome;
+	flows.push(...move.flows);
+	if (
+		start.value === null ||
+		end.value === null ||
+		hasGap(h, window, move, end.quantity - start.quantity)
+	) {
+		m.gaps++;
+		m.realized = null;
+		return;
+	}
+	if (start.quantity + end.quantity + move.flows.length === 0) return;
+	m.measured++;
+	m.gain +=
+		end.value - start.value - part.purchases + part.withdrawals + income(part);
+	const realized = realizedGain(h, window, start.quantity, part.withdrawals);
+	m.realized = combine(m.realized, realized);
+}
+
+export function firstMonth(rows: Rows, today: string) {
+	let first = today;
+	for (const e of rows.events)
+		if (e.source !== 'b3_negociacao' && e.event_date < first)
+			first = e.event_date;
+	for (const s of rows.snapshots)
+		if (s.snapshot_date < first) first = s.snapshot_date;
+	return first.slice(0, 7);
+}
+
+function benchmark(rates: CdiRate[], window: PeriodWindow) {
+	const days = rates.filter(
+		(r) => r.date > window.start && r.date <= window.end
+	);
+	if (!days.length) return null;
+	let prior = window.start;
+	for (const day of days) {
+		if (Date.parse(day.date) - Date.parse(prior) > 5 * 86400000) return null;
+		prior = day.date;
+	}
+	return Date.parse(window.end) - Date.parse(prior) > 4 * 86400000
+		? null
+		: cdiFactor(days, window.start, window.end) - 1;
+}
+
+export function wealthHistory(
+	rows: Rows,
+	today: string,
+	rates: CdiRate[],
+	owner?: string
+) {
+	const events = group(rows.events),
+		snapshots = group(rows.snapshots),
+		quotes = group(rows.quotes);
+	const assets = rows.assets.filter((a) => !owner || a.owner_user_id === owner);
+	if (!assets.length) return [];
+	const holdings = assets.map((a) =>
+		prepare(
+			a,
+			events.get(a.id) ?? [],
+			snapshots.get(a.id) ?? [],
+			quotes.get(a.id) ?? []
+		)
+	);
+	if (!holdings.some((h) => h.settled.length || h.snapshots.length)) return [];
+	const first = firstMonth(
+		{
+			...rows,
+			events: holdings.flatMap((h) => h.settled),
+			snapshots: holdings.flatMap((h) => h.snapshots)
+		},
+		today
+	);
+	const serial = (date: string) =>
+		Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+	return recentMonths(today, serial(today) - serial(first) + 1)
+		.reverse()
+		.map((month) => {
+			const window = monthWindow(month, today);
+			const m = empty(month),
+				flows: Flow[] = [];
+			for (const h of holdings) addHolding(h, window, m, flows);
+			if (!m.gaps && m.measured)
+				m.rate = modifiedDietz(m.opening, m.closing, flows, window).returnRate;
+			m.cdi = benchmark(rates, window);
+			return m;
+		});
+}
