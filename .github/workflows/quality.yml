@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+env:
+  PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+  PUBLIC_SUPABASE_ANON_KEY: fake-anon-ci
+  SUPABASE_SECRET_KEY: fake-admin-ci
+
 jobs:
   quality:
     name: Quality Gate

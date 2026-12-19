@@ -6,6 +6,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import PrivacyToggle from '$lib/components/ui/PrivacyToggle.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
+	import UpdateNotice from '$lib/components/ui/UpdateNotice.svelte';
 	import Toaster from '$lib/components/ui/Toaster.svelte';
 	import { SubmitState } from '$lib/submit-state.svelte';
 	import {
@@ -171,6 +172,7 @@
 	</header>
 
 	<main class="mx-auto max-w-7xl px-4 py-6 pb-24 md:pb-6">
+		<UpdateNotice />
 		{@render children()}
 	</main>
 
