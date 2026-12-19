@@ -30,7 +30,7 @@ const fundSchema = z.object({
 	notes: z.string().optional()
 });
 
-export interface ExtractedFund {
+interface ExtractedFund {
 	name: string;
 	cnpj: string | null;
 	balance: number;

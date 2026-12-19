@@ -27,8 +27,8 @@ export interface TaxAssetRow {
 	override_date: string | null;
 }
 
-export const DARF_MINIMUM = 10;
-export const ACOES_EXEMPTION_LIMIT = 20000;
+const DARF_MINIMUM = 10;
+const ACOES_EXEMPTION_LIMIT = 20000;
 
 const BUCKET_RATES: Record<'fii' | 'acoes' | 'etf_rv', number> = {
 	fii: 0.2,
@@ -223,7 +223,7 @@ export function computeCostBasis(
 	};
 }
 
-export interface BucketMonth {
+interface BucketMonth {
 	grossSales: number;
 	gain: number; // raw month result (can be negative)
 	lossOffset: number; // prior losses consumed this month
@@ -232,7 +232,7 @@ export interface BucketMonth {
 	exempt: boolean; // ações under the R$20k rule
 }
 
-export interface TaxMonth {
+interface TaxMonth {
 	month: string; // YYYY-MM
 	buckets: Partial<Record<ApuravelBucket, BucketMonth>>;
 	taxDue: number; // this month's computed tax
@@ -390,7 +390,7 @@ function addDays(date: Date, days: number): Date {
 	return copy;
 }
 
-export function nationalHolidays(year: number): Set<string> {
+function nationalHolidays(year: number): Set<string> {
 	const easter = easterSunday(year);
 	const fixed = [
 		`${year}-01-01`, // Confraternização

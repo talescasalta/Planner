@@ -32,7 +32,7 @@ export interface DuplicateTarget {
 	sourceType: string;
 }
 
-export interface PossibleDuplicateView {
+interface PossibleDuplicateView {
 	date: string;
 	description: string;
 	amount: number;

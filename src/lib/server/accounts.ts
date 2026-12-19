@@ -3,7 +3,7 @@ import type { Database } from '$lib/types/database';
 import { selectAllStrict } from '$lib/server/supabase-paging';
 
 export const NO_ACCOUNT_LABEL = 'Conta não informada';
-export const MAX_ACCOUNT_NAME_CHARS = 60;
+const MAX_ACCOUNT_NAME_CHARS = 60;
 
 // What the import form posts: trimmed, single-spaced and bounded, so
 // "Itaú  conta " and "Itaú conta" are the same account.
@@ -52,15 +52,15 @@ export async function loadAccountNames(
 // ok: the month has rows. gap: no rows although the account has data before
 // and the month already closed -- the likely missing statement. none: nothing
 // to expect (before the account's first month, or the month still running).
-export type CoverageState = 'ok' | 'gap' | 'none';
+type CoverageState = 'ok' | 'gap' | 'none';
 
-export interface CoverageCell {
+interface CoverageCell {
 	month: string;
 	count: number;
 	state: CoverageState;
 }
 
-export interface CoverageRow {
+interface CoverageRow {
 	account: string;
 	cells: CoverageCell[];
 }

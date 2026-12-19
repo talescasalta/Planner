@@ -33,7 +33,7 @@ export interface ParsedPosition {
 	indexType: string | null;
 }
 
-export interface ParsedEvent {
+interface ParsedEvent {
 	spec: AssetSpec;
 	rawProduct: string;
 	eventDate: string;
@@ -100,7 +100,7 @@ function sheetClass(
 
 // B3 writes the indexer as it pleases ("IPCA", "prefixado", "SELIC") and as
 // "-" when it does not know — which is every bank-issued paper.
-export function normalizeIndexer(raw: string | null): string | null {
+function normalizeIndexer(raw: string | null): string | null {
 	if (!raw) return null;
 	const value = raw.toLowerCase();
 	if (value.includes('ipca')) return 'ipca';

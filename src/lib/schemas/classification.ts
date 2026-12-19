@@ -7,5 +7,3 @@ export const classificationResultSchema = z.object({
 	needs_review: z.boolean(),
 	reason_code: z.string().optional()
 });
-
-export type ClassificationResult = z.infer<typeof classificationResultSchema>;

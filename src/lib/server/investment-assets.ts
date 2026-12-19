@@ -48,7 +48,7 @@ export function normalizeProduct(raw: string): string {
 	return raw.normalize('NFC').toUpperCase().replace(/\s+/g, ' ').trim();
 }
 
-export function defaultTaxBucket(
+function defaultTaxBucket(
 	assetClass: AssetClass,
 	tipo?: string | null
 ): TaxBucket {

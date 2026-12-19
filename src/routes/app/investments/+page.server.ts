@@ -4,7 +4,7 @@ import { getUserHouseholdId } from '$lib/server/household';
 import { monthlyPassiveIncome } from '$lib/server/investment-positions';
 import {
 	lastSnapshotDate,
-	loadInvestmentRows,
+	loadOverviewRows,
 	valuePositions
 } from '$lib/server/investment-overview';
 import { computeTaxReport, type TaxAssetRow } from '$lib/server/investment-tax';
@@ -15,6 +15,7 @@ import { refreshInvestmentQuotes } from '$lib/server/investment-quotes';
 import { syncCdiRates } from '$lib/server/investment-cdi';
 import { classLabel } from '$lib/investments/classes';
 import { importFreshness } from '$lib/server/investment-freshness';
+import { brazilToday } from '$lib/server/brazil-date';
 
 // Bank-issued paper has no public quote: without a declared carry rate it can
 // only be carried at the last B3 value, which freezes it out of every measured
@@ -40,7 +41,7 @@ export const load: PageServerLoad = async ({
 	if (!householdId) return empty;
 
 	const [rows, { data: importRows }] = await Promise.all([
-		loadInvestmentRows(supabase, householdId),
+		loadOverviewRows(supabase, householdId, brazilToday()),
 		supabase
 			.from('transaction_imports')
 			.select('source_type, created_at')

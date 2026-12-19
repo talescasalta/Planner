@@ -1,6 +1,6 @@
-export const MAX_OWN_NAMES = 10;
-export const MIN_OWN_NAME_CHARS = 3;
-export const MAX_OWN_NAME_CHARS = 60;
+const MAX_OWN_NAMES = 10;
+const MIN_OWN_NAME_CHARS = 3;
+const MAX_OWN_NAME_CHARS = 60;
 
 // Lower case, no accents, single spaces: how names are compared.
 export function foldForMatch(value: string): string {

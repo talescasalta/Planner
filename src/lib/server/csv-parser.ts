@@ -295,10 +295,6 @@ export function cleanDescription(desc: string): string {
 	return normalizePartyName(compact);
 }
 
-export function buildDuplicateKey(row: ParsedRow): string {
-	return buildImportDedupKey(row);
-}
-
 // The reference month is when the spending happened — the question the app is
 // actually asked, and the convention personal finance products share.
 //

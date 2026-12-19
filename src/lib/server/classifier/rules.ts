@@ -107,7 +107,7 @@ function ruleRank(rule: ClassificationRule): number {
 	}
 }
 
-export function compareRulesBySpecificity(
+function compareRulesBySpecificity(
 	a: ClassificationRule,
 	b: ClassificationRule
 ): number {

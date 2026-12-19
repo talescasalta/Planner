@@ -95,7 +95,7 @@ ${lines.join('\n')}
 Aplique a mesma lógica para transações similares não listadas acima.`;
 }
 
-export function loadGabaritoTaxonomy(): Map<string, Set<string>> {
+function loadGabaritoTaxonomy(): Map<string, Set<string>> {
 	if (cachedTaxonomy) return cachedTaxonomy;
 
 	const taxonomy = new Map<string, Set<string>>();
@@ -110,17 +110,6 @@ export function loadGabaritoTaxonomy(): Map<string, Set<string>> {
 
 	cachedTaxonomy = taxonomy;
 	return taxonomy;
-}
-
-export function filterCategoriesByGabarito<
-	T extends {
-		id: string;
-		name: string;
-		parent_id: string | null;
-		created_by_user_id?: string | null;
-	}
->(categories: T[]): T[] {
-	return filterCategoriesForUser(categories, null);
 }
 
 export function filterCategoriesForUser<

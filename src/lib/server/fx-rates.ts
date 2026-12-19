@@ -90,7 +90,7 @@ async function syncCurrency(
 // Tops up each currency from its newest stored day, or from `since` when the
 // series is empty or does not reach that far back yet. Published rates never
 // change, so existing rows are left alone.
-export async function syncFxRates(
+async function syncFxRates(
 	currencies: ForeignCurrency[],
 	since: string,
 	fetcher: typeof fetch = fetch
@@ -108,7 +108,7 @@ export async function syncFxRates(
 	return { inserted, errors };
 }
 
-export async function loadFxRates(
+async function loadFxRates(
 	currency: ForeignCurrency,
 	from: string,
 	to: string

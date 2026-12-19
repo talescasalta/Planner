@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	canEditTransaction,
 	canReadTransaction,
-	getReadableTransactionIds,
+	filterByReadableAccess,
 	isHouseholdAdmin,
 	updateTransactionForHousehold,
 	validateTransactionRelations
@@ -95,33 +95,14 @@ describe('household transaction access', () => {
 		).resolves.toBe(true);
 	});
 
-	it('lists only readable transactions and returns an empty list on query failure', async () => {
-		const query = new QueryMock({
-			data: [{ transaction_id: 'tx-a' }, { transaction_id: 'tx-b' }],
-			error: null
-		});
-
-		await expect(
-			getReadableTransactionIds(supabaseForQueries([query]), 'user-a', {
-				canEdit: true
-			})
-		).resolves.toEqual(['tx-a', 'tx-b']);
-		expect(query.calls).toContainEqual({
-			method: 'eq',
-			args: ['can_edit', true]
-		});
-
-		await expect(
-			getReadableTransactionIds(
-				supabaseForQueries([
-					new QueryMock({
-						data: null,
-						error: { message: 'database unavailable' }
-					})
-				]),
-				'user-a'
-			)
-		).resolves.toEqual([]);
+	it('requires both read and edit access for editable transactions', () => {
+		const query = new QueryMock();
+		filterByReadableAccess(query, 'user-a', { canEdit: true });
+		expect(query.calls).toEqual([
+			{ method: 'eq', args: ['transaction_access.user_id', 'user-a'] },
+			{ method: 'eq', args: ['transaction_access.can_read', true] },
+			{ method: 'eq', args: ['transaction_access.can_edit', true] }
+		]);
 	});
 });
 

@@ -27,7 +27,6 @@ vi.mock('$lib/server/household', () => ({
 }));
 vi.mock('$lib/server/access', () => ({
 	canEditTransaction: vi.fn(),
-	getReadableTransactionIds: vi.fn(),
 	isHouseholdAdmin: vi.fn()
 }));
 vi.mock('$lib/server/household-invitations', async (importOriginal) => ({

@@ -24,7 +24,7 @@ const printSchema = z.object({
 	notes: z.string().optional()
 });
 
-export interface RendeBalance {
+interface RendeBalance {
 	currency: ForeignCurrency;
 	balance: number;
 	gain: number | null;

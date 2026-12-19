@@ -24,7 +24,6 @@ vi.mock('$lib/server/household', () => ({
 }));
 vi.mock('$lib/server/access', () => ({
 	canEditTransaction: vi.fn(),
-	getReadableTransactionIds: vi.fn(),
 	updateTransactionForHousehold: vi.fn(),
 	validateTransactionRelations: vi.fn()
 }));

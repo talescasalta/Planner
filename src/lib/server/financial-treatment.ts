@@ -1,7 +1,7 @@
 import type { FinancialFlowKind, FinancialTreatment } from '$lib/types/app';
 export type { FinancialFlowKind } from '$lib/types/app';
 
-export type FinancialCategoryRef = {
+type FinancialCategoryRef = {
 	id?: string | null;
 	name?: string | null;
 	parent_id?: string | null;
@@ -21,7 +21,7 @@ export type FinancialFlowRow = {
 
 export type FinancialCategory = FinancialCategoryRef & { id: string };
 
-export const FINANCIAL_TREATMENTS: readonly FinancialTreatment[] = [
+const FINANCIAL_TREATMENTS: readonly FinancialTreatment[] = [
 	'operating',
 	'income',
 	'investment',
@@ -29,7 +29,7 @@ export const FINANCIAL_TREATMENTS: readonly FinancialTreatment[] = [
 	'transfer'
 ];
 
-export const FINANCIAL_FLOW_KINDS: readonly FinancialFlowKind[] = [
+const FINANCIAL_FLOW_KINDS: readonly FinancialFlowKind[] = [
 	'income',
 	'expense',
 	'refund',

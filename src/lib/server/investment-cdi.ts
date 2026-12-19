@@ -14,7 +14,7 @@ function toBrDate(iso: string): string {
 	return `${day}/${month}/${year}`;
 }
 
-export function parseSgsRows(body: unknown): CdiRate[] {
+function parseSgsRows(body: unknown): CdiRate[] {
 	if (!Array.isArray(body)) return [];
 	const rates: CdiRate[] = [];
 	for (const row of body) {

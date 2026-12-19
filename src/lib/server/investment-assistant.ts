@@ -18,7 +18,7 @@ import type { FundCandidate } from './investment-registry';
 // What it sees is a summary of the household's own investments — the same data
 // the pages already render — and nothing else.
 
-export interface PortfolioLine {
+interface PortfolioLine {
 	label: string;
 	assetClass: string;
 	quantity: number;
@@ -114,7 +114,7 @@ const replySchema = z.object({
 	search: z.string().nullable().optional()
 });
 
-export interface AssistantProposal {
+interface AssistantProposal {
 	cnpj: string;
 	subclassId: string;
 	registryName: string;

@@ -26,6 +26,15 @@ function event(partial: Partial<EventRow>): EventRow {
 }
 
 describe('xirr', () => {
+	it('rejects a rate outside the supported range', () => {
+		expect(
+			xirr([
+				{ date: '2026-01-01', amount: -100 },
+				{ date: '2027-01-01', amount: 2000 }
+			])
+		).toBeNull();
+	});
+
 	it('solves the textbook one-year case', () => {
 		const rate = xirr([
 			{ date: '2026-01-01', amount: -1000 },
@@ -75,6 +84,23 @@ describe('buildCashFlows', () => {
 		override_quantity: override?.q ?? null,
 		override_total_cost: override?.c ?? null,
 		override_date: override?.d ?? null
+	});
+
+	it('requires a dated override before including an unpriced holding', () => {
+		const result = buildCashFlows(
+			[
+				{
+					id: 'a1',
+					override_quantity: 100,
+					override_total_cost: 1000,
+					override_date: null
+				}
+			],
+			[],
+			new Map([['a1', 1200]]),
+			'2026-08-01'
+		);
+		expect(result).toEqual({ flows: [], excludedAssetIds: ['a1'] });
 	});
 
 	it('signs buys as money in and sales/income as money out', () => {

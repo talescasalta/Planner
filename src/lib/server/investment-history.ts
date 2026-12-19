@@ -71,7 +71,7 @@ function isUsablePrice(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
-export async function fetchTickerHistory(
+async function fetchTickerHistory(
 	ticker: string,
 	range: string,
 	fetcher: typeof fetch = fetch
