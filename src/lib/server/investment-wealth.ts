@@ -1,4 +1,5 @@
 import { recentFx, wiseMark } from './investment-wise-wealth';
+import { executionMark, withoutExpiredRights } from './investment-wealth-b3';
 import type { FxRate } from './fx-rates';
 import {
 	classifyEvent,
@@ -19,7 +20,11 @@ import { cdiFactor, type CdiRate } from './investment-returns';
 import { income, type WealthMonth } from '../investments/wealth';
 
 interface Rows {
-	assets: (TaxAssetRow & { owner_user_id: string; currency?: string })[];
+	assets: (TaxAssetRow & {
+		owner_user_id: string;
+		currency?: string;
+		product_key?: string;
+	})[];
 	events: EventRow[];
 	snapshots: SnapshotRow[];
 	quotes: QuoteRow[];
@@ -113,9 +118,11 @@ function prepare(
 	quotes: QuoteRow[],
 	fx: FxRate[]
 ) {
-	const settled = events
-		.filter((e) => e.source !== 'b3_negociacao')
-		.sort((a, b) => a.event_date.localeCompare(b.event_date));
+	const settled = withoutExpiredRights(
+		events
+			.filter((e) => e.source !== 'b3_negociacao')
+			.sort((a, b) => a.event_date.localeCompare(b.event_date))
+	);
 	const marks = quotes.slice();
 	for (const s of snapshots) {
 		if (s.quantity > 0)
@@ -142,6 +149,7 @@ function mark(h: Holding, date: string) {
 	if (!q)
 		return {
 			quantity: 0,
+			trade: undefined,
 			value: 0,
 			native: 0,
 			fx: recentFx(h.fx, date),
@@ -152,22 +160,32 @@ function mark(h: Holding, date: string) {
 		return {
 			quantity: q,
 			value: quote ? q * quote.brl : null,
+			trade: undefined,
 			native: quote ? q * quote.native : null,
 			fx: quote?.fx ?? null,
 			estimated: quote?.estimated ?? false
 		};
 	}
+	return domesticMark(h, date, q);
+}
+
+function domesticMark(h: Holding, date: string, q: number) {
 	const last = h.marks.findLast((row) => row.quote_date <= date);
 	const usable =
 		last &&
 		last.price > 0 &&
 		Date.parse(date) - Date.parse(last.quote_date) <= 12 * 86400000;
+	const trade =
+		usable || h.asset.currency !== 'BRL'
+			? undefined
+			: executionMark(h.settled, h.asset.product_key ?? '', date);
 	return {
 		quantity: q,
-		value: usable ? q * last.price : null,
+		value: usable ? q * last.price : trade ? q * trade.price : null,
 		native: null,
 		fx: null,
-		estimated: false
+		estimated: !!trade,
+		trade
 	};
 }
 
@@ -268,6 +286,21 @@ function recordForeign(
 		estimated: start.estimated || end.estimated
 	});
 }
+function recordEstimates(
+	m: WealthMonth,
+	h: Holding,
+	start: ReturnType<typeof mark>,
+	end: ReturnType<typeof mark>
+) {
+	for (const point of [start, end]) {
+		if (point.trade)
+			(m.estimates ??= []).push({
+				assetId: h.asset.id,
+				date: point.trade.date,
+				method: point.trade.method
+			});
+	}
+}
 function addHolding(
 	h: Holding,
 	window: PeriodWindow,
@@ -276,6 +309,7 @@ function addHolding(
 ) {
 	const start = mark(h, window.start),
 		end = mark(h, window.end);
+	recordEstimates(m, h, start, end);
 	const events = h.settled.filter(
 		(e) => e.event_date > window.start && e.event_date <= window.end
 	);

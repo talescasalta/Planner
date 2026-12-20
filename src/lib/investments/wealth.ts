@@ -21,6 +21,7 @@ export interface ForeignWealth {
 }
 
 export interface WealthMonth {
+	estimates?: { assetId: string; date: string; method: string }[];
 	foreign?: ForeignWealth[];
 	issues: WealthGap[];
 	month: string;
