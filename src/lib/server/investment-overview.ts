@@ -25,6 +25,7 @@ interface InvestmentAssetRow {
 	id: string;
 	owner_user_id: string;
 	asset_class: string;
+	currency: string;
 	ticker: string | null;
 	name: string;
 	product_key: string;
@@ -48,7 +49,7 @@ export interface InvestmentRows {
 }
 
 const ASSET_COLUMNS =
-	'id, owner_user_id, asset_class, ticker, name, product_key, tax_bucket, cnpj, override_quantity, override_total_cost, override_date, issue_date, maturity_date, index_type, index_percent, index_spread';
+	'id, owner_user_id, asset_class, currency, ticker, name, product_key, tax_bucket, cnpj, override_quantity, override_total_cost, override_date, issue_date, maturity_date, index_type, index_percent, index_spread';
 
 // The layout load and the page load run in parallel on the same request and
 // want the same four tables. Keying the in-flight promise by the request's own
@@ -178,7 +179,7 @@ async function fetchInvestmentRows(
 			const query = supabase
 				.from('investment_events')
 				.select(
-					'asset_id, event_date, event_type, direction, quantity, unit_price, total_value, source'
+					'asset_id, event_date, event_type, direction, quantity, unit_price, total_value, native_total_value, source'
 				)
 				.eq('household_id', householdId)
 				.order('id')
@@ -190,7 +191,7 @@ async function fetchInvestmentRows(
 			: selectAllStrict<QuoteRow>('investment_quotes', (from, to) => {
 					const query = supabase
 						.from('investment_quotes')
-						.select('asset_id, quote_date, price, source')
+						.select('asset_id, quote_date, price, native_price, source')
 						.eq('household_id', householdId)
 						.order('id')
 						.range(from, to);

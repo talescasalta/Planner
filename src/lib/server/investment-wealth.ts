@@ -1,3 +1,5 @@
+import { recentFx, wiseMark } from './investment-wise-wealth';
+import type { FxRate } from './fx-rates';
 import {
 	classifyEvent,
 	deriveQuantity,
@@ -17,12 +19,12 @@ import { cdiFactor, type CdiRate } from './investment-returns';
 import { income, type WealthMonth } from '../investments/wealth';
 
 interface Rows {
-	assets: (TaxAssetRow & { owner_user_id: string })[];
+	assets: (TaxAssetRow & { owner_user_id: string; currency?: string })[];
 	events: EventRow[];
 	snapshots: SnapshotRow[];
 	quotes: QuoteRow[];
 }
-type Flow = { date: string; amount: number };
+type Flow = { date: string; amount: number; native?: number };
 function empty(month: string): WealthMonth {
 	return {
 		month,
@@ -61,6 +63,10 @@ function cashEvent(event: EventRow) {
 	if (effect !== 'quantity' && event.direction !== 'credit') return 'invalid';
 	return effect;
 }
+function signedNative(event: EventRow, amount: number) {
+	const native = Number(event.native_total_value);
+	return native > 0 ? Math.sign(amount) * native : undefined;
+}
 function movements(events: EventRow[], m: WealthMonth) {
 	const flows: Flow[] = [];
 	let delta = 0,
@@ -83,7 +89,11 @@ function movements(events: EventRow[], m: WealthMonth) {
 			continue;
 		}
 		const amount = effect === 'quantity' ? sign * value : -value;
-		flows.push({ date: event.event_date, amount });
+		flows.push({
+			date: event.event_date,
+			amount,
+			native: signedNative(event, amount)
+		});
 		if (effect === 'income') addIncome(m, event.event_type, value);
 		else if (amount > 0) m.purchases += amount;
 		else m.withdrawals -= amount;
@@ -100,7 +110,8 @@ function prepare(
 	asset: Rows['assets'][number],
 	events: EventRow[],
 	snapshots: SnapshotRow[],
-	quotes: QuoteRow[]
+	quotes: QuoteRow[],
+	fx: FxRate[]
 ) {
 	const settled = events
 		.filter((e) => e.source !== 'b3_negociacao')
@@ -116,18 +127,48 @@ function prepare(
 	}
 	marks.sort((a, b) => a.quote_date.localeCompare(b.quote_date));
 	const { sales } = computeCostBasis(asset, settled);
-	return { asset, settled, snapshots, marks, sales };
+	const wise =
+		asset.currency &&
+		asset.currency !== 'BRL' &&
+		settled.some((e) => e.source === 'wise_extrato');
+	const anchors = wise
+		? marks.filter((q) => q.source === 'wise' && Number(q.native_price) > 0)
+		: [];
+	return { asset, settled, snapshots, marks, sales, wise, anchors, fx };
 }
 type Holding = ReturnType<typeof prepare>;
 function mark(h: Holding, date: string) {
 	const q = deriveQuantity(h.asset.id, h.snapshots, h.settled, date).quantity;
-	if (!q) return { quantity: 0, value: 0 };
+	if (!q)
+		return {
+			quantity: 0,
+			value: 0,
+			native: 0,
+			fx: recentFx(h.fx, date),
+			estimated: false
+		};
+	if (h.wise) {
+		const quote = wiseMark(h.marks, h.anchors, h.fx, date);
+		return {
+			quantity: q,
+			value: quote ? q * quote.brl : null,
+			native: quote ? q * quote.native : null,
+			fx: quote?.fx ?? null,
+			estimated: quote?.estimated ?? false
+		};
+	}
 	const last = h.marks.findLast((row) => row.quote_date <= date);
 	const usable =
 		last &&
 		last.price > 0 &&
 		Date.parse(date) - Date.parse(last.quote_date) <= 12 * 86400000;
-	return { quantity: q, value: usable ? q * last.price : null };
+	return {
+		quantity: q,
+		value: usable ? q * last.price : null,
+		native: null,
+		fx: null,
+		estimated: false
+	};
 }
 
 function realizedGain(
@@ -183,6 +224,50 @@ function gapReason(
 function combine(a: number | null, b: number | null) {
 	return a === null || b === null ? null : a + b;
 }
+function nativeFlows(flows: Flow[]) {
+	let deposits = 0,
+		withdrawals = 0;
+	for (const flow of flows) {
+		if (flow.native === undefined) return null;
+		deposits += Math.max(0, flow.native);
+		withdrawals -= Math.min(0, flow.native);
+	}
+	return { deposits, withdrawals };
+}
+function nativeGain(
+	opening: number | null,
+	closing: number | null,
+	totals: ReturnType<typeof nativeFlows>
+) {
+	if (opening === null || closing === null || !totals) return null;
+	return closing - opening - totals.deposits + totals.withdrawals;
+}
+function recordForeign(
+	m: WealthMonth,
+	h: Holding,
+	start: ReturnType<typeof mark>,
+	end: ReturnType<typeof mark>,
+	flows: Flow[],
+	gainBrl: number | null
+) {
+	const totals = nativeFlows(flows);
+	const gain =
+		gainBrl === null ? null : nativeGain(start.native, end.native, totals);
+	const nativeBrl = gain !== null && end.fx !== null ? gain * end.fx : null;
+	(m.foreign ??= []).push({
+		assetId: h.asset.id,
+		currency: h.asset.currency!,
+		opening: start.native,
+		closing: end.native,
+		deposits: totals?.deposits ?? null,
+		withdrawals: totals?.withdrawals ?? null,
+		gain,
+		gainBrl: nativeBrl,
+		fxEffect:
+			gainBrl !== null && nativeBrl !== null ? gainBrl - nativeBrl : null,
+		estimated: start.estimated || end.estimated
+	});
+}
 function addHolding(
 	h: Holding,
 	window: PeriodWindow,
@@ -210,6 +295,8 @@ function addHolding(
 	// Missing marks are excluded from the quoted total. Reconcile that exact
 	// change per asset, retaining null so it is never displayed as a zero price.
 	const amount = (end.value ?? 0) - (start.value ?? 0) - netFlow;
+	if (h.wise)
+		recordForeign(m, h, start, end, move.flows, reason ? null : amount);
 	if (reason) {
 		m.issues.push({
 			assetId: h.asset.id,
@@ -259,11 +346,12 @@ export function wealthHistory(
 	rows: Rows,
 	today: string,
 	rates: CdiRate[],
-	owner?: string
+	owner?: string,
+	fxRates: ReadonlyMap<string, FxRate[]> = new Map()
 ) {
 	const events = group(rows.events),
 		snapshots = group(rows.snapshots),
-		quotes = group(rows.quotes);
+		quotes = group(rows.quotes.filter((quote) => quote.quote_date <= today));
 	const assets = rows.assets.filter((a) => !owner || a.owner_user_id === owner);
 	if (!assets.length) return [];
 	const holdings = assets.map((a) =>
@@ -271,7 +359,8 @@ export function wealthHistory(
 			a,
 			events.get(a.id) ?? [],
 			snapshots.get(a.id) ?? [],
-			quotes.get(a.id) ?? []
+			quotes.get(a.id) ?? [],
+			fxRates.get(a.currency ?? 'BRL') ?? []
 		)
 	);
 	if (!holdings.some((h) => h.settled.length || h.snapshots.length)) return [];

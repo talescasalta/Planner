@@ -1,6 +1,6 @@
 <script lang="ts">
 	import WealthReconciliation from './WealthReconciliation.svelte';
-	import { brl, signedBrl, pct, monthName, monthShort } from '$lib/format';
+	import { signedBrl, money, pct, monthName, monthShort } from '$lib/format';
 	import { evolution, income, type WealthMonth } from '$lib/investments/wealth';
 	let {
 		history,
@@ -59,7 +59,12 @@
 	}
 </script>
 
-{#snippet value(label: string, n: number | null, signed = false)}
+{#snippet value(
+	label: string,
+	n: number | null,
+	signed = false,
+	currency = 'BRL'
+)}
 	<div class="min-w-0">
 		<dt class="text-xs text-text-muted">{label}</dt>
 		<dd
@@ -71,7 +76,11 @@
 					: 'text-income'
 				: ''}"
 		>
-			{n === null ? '—' : signed ? signedBrl(n) : brl(n)}
+			{n === null
+				? '—'
+				: signed && currency === 'BRL'
+					? signedBrl(n)
+					: money(n, currency)}
 		</dd>
 	</div>
 {/snippet}
@@ -340,6 +349,55 @@
 				Carteira {pct(selected.rate)} · CDI {pct(selected.cdi)}
 				{selected.gaps ? '· Mês com cobertura parcial' : ''}
 			</p>
+			{#each selected.foreign ?? [] as account (account.assetId)}
+				<section class="mt-4 border-t border-border pt-4">
+					<h4 class="text-sm font-semibold">
+						{labels[account.assetId]?.label ?? account.currency} · {account.currency}
+					</h4>
+					{#if account.estimated}<p class="mt-1 text-xs text-text-muted">
+							Valoração estimada com cotas registradas e PTAX.
+						</p>{/if}
+					<dl class="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
+						{@render value(
+							'Saldo inicial',
+							account.opening,
+							false,
+							account.currency
+						)}
+						{@render value(
+							'Aportes',
+							account.deposits,
+							false,
+							account.currency
+						)}
+						{@render value(
+							'Resgates',
+							account.withdrawals,
+							false,
+							account.currency
+						)}
+						{@render value(
+							'Saldo final',
+							account.closing,
+							false,
+							account.currency
+						)}
+						{@render value(
+							'Rendimento em ' + account.currency,
+							account.gain,
+							true,
+							account.currency
+						)}
+						{@render value('Rendimento convertido', account.gainBrl, true)}
+						{@render value('Efeito do câmbio', account.fxEffect, true)}
+					</dl>
+					<p class="mt-2 text-xs text-text-muted">
+						O rendimento na moeda da conta é convertido pela cotação de
+						fechamento. A diferença para o resultado em reais é o efeito do
+						câmbio. O traço indica dados insuficientes.
+					</p>
+				</section>
+			{/each}
 			<details
 				class="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-text-muted"
 			>

@@ -277,3 +277,63 @@ it('distinguishes missing movements from a change in quote coverage', () => {
 		amount: 700
 	});
 });
+it('rebuilds the Wise opening mark and separates USD return from FX and rescues', () => {
+	const deposit = {
+		...buy,
+		source: 'wise_extrato' as const,
+		event_date: '2026-01-05',
+		quantity: 10,
+		total_value: 500,
+		native_total_value: 100
+	};
+	const redeem = {
+		...sale,
+		source: 'wise_extrato' as const,
+		event_date: '2026-02-28',
+		quantity: 2,
+		total_value: 156,
+		native_total_value: 26
+	};
+	const marks = [
+		{ ...quote('2026-01-05', 50), native_price: 10, source: 'wise' },
+		{ ...quote('2026-02-28', 78), native_price: 13, source: 'wise' }
+	];
+	const foreignRows = {
+		...rows,
+		assets: [{ ...asset, currency: 'USD' }],
+		events: [deposit, redeem],
+		quotes: marks
+	};
+	const fx = new Map([
+		[
+			'USD',
+			[
+				{ date: '2026-01-30', rate: 5 },
+				{ date: '2026-02-27', rate: 6 }
+			]
+		]
+	]);
+	const [, feb] = wealthHistory(foreignRows, today, [], undefined, fx);
+	const usd = feb.foreign![0];
+	expect(feb).toMatchObject({ gaps: 0, closing: 624, withdrawals: 156 });
+	expect(usd).toMatchObject({
+		currency: 'USD',
+		closing: 104,
+		withdrawals: 26,
+		deposits: 0,
+		estimated: true
+	});
+	expect(usd.opening).toBeGreaterThan(100);
+	expect(usd.gain).toBeCloseTo(130 - usd.opening!);
+	expect(usd.gainBrl).toBeCloseTo(usd.gain! * 6);
+	expect(usd.gainBrl! + usd.fxEffect!).toBeCloseTo(feb.gain);
+	const missing = wealthHistory(
+		{ ...foreignRows, quotes: marks.slice(1) },
+		today,
+		[],
+		undefined,
+		fx
+	)[1];
+	expect(missing.issues[0]).toMatchObject({ opening: null, closing: 624 });
+	expect(missing.foreign![0]).toMatchObject({ gain: null, fxEffect: null });
+});

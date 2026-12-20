@@ -7,7 +7,21 @@ export interface WealthGap {
 	reason: string;
 }
 
+export interface ForeignWealth {
+	assetId: string;
+	currency: string;
+	opening: number | null;
+	closing: number | null;
+	deposits: number | null;
+	withdrawals: number | null;
+	gain: number | null;
+	gainBrl: number | null;
+	fxEffect: number | null;
+	estimated: boolean;
+}
+
 export interface WealthMonth {
+	foreign?: ForeignWealth[];
 	issues: WealthGap[];
 	month: string;
 	opening: number;
