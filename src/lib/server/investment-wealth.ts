@@ -36,6 +36,7 @@ function empty(month: string): WealthMonth {
 		realized: 0,
 		gain: 0,
 		gaps: 0,
+		issues: [],
 		measured: 0,
 		rate: null,
 		cdi: null
@@ -161,23 +162,23 @@ function realizedGain(
 	return sales.reduce((n, s) => n + s.gain, 0);
 }
 
-function hasGap(
+function gapReason(
 	h: Holding,
 	window: PeriodWindow,
 	move: ReturnType<typeof movements>,
-	change: number
+	start: ReturnType<typeof mark>,
+	end: ReturnType<typeof mark>
 ) {
-	return (
-		move.invalid ||
-		Math.abs(move.delta - change) > 1e-7 ||
-		!!restatementGap(
-			h.asset.id,
-			h.snapshots,
-			h.settled,
-			window.start,
-			window.end
-		)
-	);
+	const reasons: string[] = [];
+	if (start.value === null) reasons.push('Sem cotação recente no início');
+	if (end.value === null) reasons.push('Sem cotação recente no fim');
+	if (move.invalid) reasons.push('Movimentação incompleta ou não reconhecida');
+	if (
+		Math.abs(move.delta - (end.quantity - start.quantity)) > 1e-7 ||
+		restatementGap(h.asset.id, h.snapshots, h.settled, window.start, window.end)
+	)
+		reasons.push('Quantidade não conciliada com as movimentações');
+	return reasons.join(' · ');
 }
 function combine(a: number | null, b: number | null) {
 	return a === null || b === null ? null : a + b;
@@ -204,19 +205,27 @@ function addHolding(
 	m.interest += part.interest;
 	m.otherIncome += part.otherIncome;
 	flows.push(...move.flows);
-	if (
-		start.value === null ||
-		end.value === null ||
-		hasGap(h, window, move, end.quantity - start.quantity)
-	) {
+	const reason = gapReason(h, window, move, start, end);
+	const netFlow = part.purchases - part.withdrawals - income(part);
+	// Missing marks are excluded from the quoted total. Reconcile that exact
+	// change per asset, retaining null so it is never displayed as a zero price.
+	const amount = (end.value ?? 0) - (start.value ?? 0) - netFlow;
+	if (reason) {
+		m.issues.push({
+			assetId: h.asset.id,
+			opening: start.value,
+			closing: end.value,
+			netFlow,
+			amount,
+			reason
+		});
 		m.gaps++;
 		m.realized = null;
 		return;
 	}
 	if (start.quantity + end.quantity + move.flows.length === 0) return;
 	m.measured++;
-	m.gain +=
-		end.value - start.value - part.purchases + part.withdrawals + income(part);
+	m.gain += amount;
 	const realized = realizedGain(h, window, start.quantity, part.withdrawals);
 	m.realized = combine(m.realized, realized);
 }

@@ -174,3 +174,106 @@ describe('wealth history', () => {
 		expect(wealthHistory(rows, today, rates)[0].cdi).toBeNull();
 	});
 });
+it('reconciles a newly priced holding alongside measured losses and cash payouts', () => {
+	const b = { ...asset, id: 'b' };
+	const events = [
+		buy,
+		{ ...buy, asset_id: 'b' },
+		{
+			...buy,
+			event_type: 'Dividendo',
+			event_date: '2026-02-13',
+			quantity: null,
+			total_value: 20
+		},
+		{ ...buy, event_date: '2026-02-16', quantity: 1, total_value: 100 }
+	];
+	const quotes = [
+		quote('2026-01-30', 110),
+		quote('2026-02-27', 100),
+		{ ...quote('2026-02-27', 140), asset_id: 'b' }
+	];
+	const history = wealthHistory(
+		{ ...rows, assets: [asset, b], events, quotes },
+		today,
+		[]
+	);
+	const [feb] = evolution(history, 1);
+	expect(feb).toMatchObject({
+		opening: 1100,
+		closing: 2500,
+		change: 1400,
+		contributions: 100,
+		payouts: 20,
+		gains: -80,
+		adjustments: 1400
+	});
+	expect(feb.issues).toEqual([
+		{
+			assetId: 'b',
+			reason: 'Sem cotação recente no início',
+			opening: null,
+			closing: 1400,
+			netFlow: 0,
+			amount: 1400
+		}
+	]);
+	expect(
+		feb.opening + feb.contributions + feb.gains - feb.payouts + feb.adjustments
+	).toBe(feb.closing);
+	const all = evolution(history, 0).at(-1)!;
+	expect(all.adjustments).toBe(
+		history.flatMap((m) => m.issues).reduce((n, g) => n + g.amount, 0)
+	);
+});
+
+it('itemizes a stale closing price separately from a withdrawal', () => {
+	const [, feb] = wealthHistory(
+		{ ...rows, quotes: rows.quotes.slice(0, 1) },
+		today,
+		[]
+	);
+	expect(feb.issues).toEqual([
+		{
+			assetId: 'a',
+			reason: 'Sem cotação recente no fim',
+			opening: 1100,
+			closing: null,
+			netFlow: -480,
+			amount: -620
+		}
+	]);
+});
+
+it('distinguishes missing movements from a change in quote coverage', () => {
+	const snapshots = [
+		{
+			asset_id: 'a',
+			snapshot_date: '2026-02-20',
+			quantity: 15,
+			net_value: 1800,
+			close_price: 120
+		}
+	];
+	const [, feb] = wealthHistory(
+		{
+			...rows,
+			events: [buy],
+			snapshots: [
+				{
+					...snapshots[0],
+					snapshot_date: '2026-01-30',
+					quantity: 10,
+					close_price: 110
+				},
+				...snapshots
+			]
+		},
+		today,
+		[]
+	);
+	expect(feb.issues[0]).toMatchObject({
+		reason: 'Quantidade não conciliada com as movimentações',
+		amount: 700
+	});
+});

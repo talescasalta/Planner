@@ -1,7 +1,12 @@
 <script lang="ts">
+	import WealthReconciliation from './WealthReconciliation.svelte';
 	import { brl, signedBrl, pct, monthName, monthShort } from '$lib/format';
 	import { evolution, income, type WealthMonth } from '$lib/investments/wealth';
-	let { history }: { history: WealthMonth[] } = $props();
+	let {
+		history,
+		labels
+	}: { history: WealthMonth[]; labels: Record<string, { label: string }> } =
+		$props();
 	let limit = $state(12);
 	let chosen = $state('');
 	let points = $derived(evolution(history, limit));
@@ -17,7 +22,11 @@
 	const x = (i: number) => 48 + step * (i + 0.5);
 	let low = $derived(Math.min(0, ...points.map((p) => p.base)));
 	let high = $derived(
-		Math.max(1, ...points.flatMap((p) => [p.base, p.closing]))
+		Math.max(
+			1,
+			points[0]?.opening ?? 0,
+			...points.flatMap((p) => [p.base, p.closing])
+		)
 	);
 	const y = (v: number) => 172 - (158 * (v - low)) / (high - low);
 	let peak = $derived(
@@ -35,7 +44,7 @@
 		p.gaps > 0 && p.closing === 0 && !p.measured;
 	const xy = (i: number, v: number) => x(i) + ',' + y(v);
 	let incomplete = $derived(points.filter((p) => p.gaps).length);
-	let hasValues = $derived(points.some((p) => p.measured > 0));
+
 	let accumulated = $derived(points.map((p) => p.rate));
 	let benchmark = $derived(points.map((p) => p.cdi));
 	function compound(values: (number | null)[]) {
@@ -92,52 +101,24 @@
 				{monthShort(points[0].month)} – {monthShort(last.month)} · {points.length}
 				{points.length === 1 ? 'mês' : 'meses'} de histórico
 			</p>
-			<dl class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-				{@render value(
-					'Saldo inicial',
-					points[0].gaps && !points[0].opening ? null : points[0].opening
-				)}
-				{@render value('Aportes líquidos', last.contributions, true)}
-				{@render value(
-					'Rendimento apurado',
-					hasValues ? last.gains : null,
-					true
-				)}
-				{@render value(
-					'Saldo final cotado',
-					missing(last) ? null : last.closing
-				)}
-			</dl>
-			<p class="mt-3 text-xs text-text-muted">
-				Proventos pagos <span data-private>{brl(last.payouts)}</span> · Carteira {pct(
-					compound(accumulated)
-				)} · CDI {pct(compound(benchmark))}
+			<WealthReconciliation {points} {labels} />
+			<p class="mt-2 text-xs text-text-muted">
+				Carteira {pct(compound(accumulated))} · CDI {pct(compound(benchmark))}
 			</p>
-			<p class="mt-1 text-xs text-text-muted">
-				Aportes incluem reinvestimentos e descontam vendas e resgates. O saldo
-				inicial pode incluir ganhos anteriores.
-			</p>
-			{#if incomplete}
-				<p class="mt-3 rounded-md bg-amber-50 p-3 text-xs text-amber-900">
-					Cobertura parcial em {incomplete} de {points.length} meses. Preços ausentes
-					ou antigos e posições sem conciliação podem mudar o saldo cotado. Variação
-					sem classificação
-					<span data-private>{signedBrl(last.adjustments)}</span>. Essa
-					diferença fica fora do rendimento.
-				</p>
-			{/if}
 			<div class="mt-6 flex flex-wrap gap-x-4 gap-y-1 text-xs">
 				<span
 					><i class="mr-1 inline-block size-2 rounded-full bg-indigo-500"
-					></i>Base de capital</span
+					></i>{incomplete
+						? 'Saldo sem rendimento apurado'
+						: 'Base de capital'}</span
 				>
 				<span
 					><i class="mr-1 inline-block size-2 rounded-full bg-emerald-500"
-					></i>Ganho acumulado</span
+					></i>{incomplete ? 'Ganho parcial' : 'Ganho acumulado'}</span
 				>
 				<span
 					><i class="mr-1 inline-block size-2 rounded-full bg-rose-500"
-					></i>Perda acumulada</span
+					></i>{incomplete ? 'Perda parcial' : 'Perda acumulada'}</span
 				>
 			</div>
 			<div
@@ -164,15 +145,24 @@
 							class="fill-text-muted text-[10px]">{compact.format(tick)}</text
 						>
 					{/each}
-					{#each points.slice(1) as p, i (p.month)}
-						{const prev = $derived(points[i])}
-						{#if !missing(prev) && !missing(p)}
-							{const a = $derived(xy(i, prev.base))}
-							{const b = $derived(xy(i, prev.closing))}
+					{#each points as p, position (p.month)}
+						{const i = $derived(position - 1)}
+						{const prev = $derived(
+							points[i] ?? {
+								...p,
+								base: p.opening,
+								closing: p.opening,
+								gains: 0
+							}
+						)}
+						{const from = $derived(Math.max(-0.5, i))}
+						{#if !missing(prev) && !missing(p) && (position || !p.issues.some((g) => g.opening === null))}
+							{const a = $derived(xy(from, prev.base))}
+							{const b = $derived(xy(from, prev.closing))}
 							{const c = $derived(xy(i + 1, p.closing))}
 							{const d = $derived(xy(i + 1, p.base))}
 							<polygon
-								points={[xy(i, 0), a, d, xy(i + 1, 0)].join(' ')}
+								points={[xy(from, 0), a, d, xy(i + 1, 0)].join(' ')}
 								fill="#6366f1"
 								opacity=".16"
 							/>
@@ -313,7 +303,7 @@
 				{@render value('Compras e aplicações', selected.purchases)}
 				{@render value('Vendas e resgates', selected.withdrawals)}
 				{@render value(
-					'Rendimento do mês',
+					selected.gaps ? 'Rendimento parcial do mês' : 'Rendimento do mês',
 					selected.measured ? selected.gain : null,
 					true
 				)}
