@@ -108,15 +108,16 @@ async function syncFxRates(
 	return { inserted, errors };
 }
 
-async function loadFxRates(
+export async function loadFxRates(
 	currency: ForeignCurrency,
 	from: string,
-	to: string
+	to: string,
+	client = supabaseAdmin
 ): Promise<FxRate[]> {
 	const rows = await selectAllStrict<{ rate_date: string; rate: number }>(
 		'fx_daily_rates',
 		(pageFrom, pageTo) =>
-			supabaseAdmin
+			client
 				.from('fx_daily_rates')
 				.select('rate_date, rate')
 				.eq('currency', currency)

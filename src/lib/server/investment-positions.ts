@@ -14,6 +14,7 @@ export interface SnapshotRow {
 }
 
 export interface EventRow {
+	native_total_value?: number | null;
 	asset_id: string;
 	event_date: string; // ISO date
 	event_type: string;
@@ -25,6 +26,7 @@ export interface EventRow {
 }
 
 export interface QuoteRow {
+	native_price?: number | null;
 	asset_id: string;
 	quote_date: string;
 	price: number;

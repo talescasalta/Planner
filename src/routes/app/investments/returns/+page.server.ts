@@ -1,3 +1,4 @@
+import { isForeignCurrency, loadFxRates } from '$lib/server/fx-rates';
 import { firstMonth, wealthHistory } from '$lib/server/investment-wealth';
 import type { WealthMonth } from '$lib/investments/wealth';
 import type { PageServerLoad } from './$types';
@@ -156,9 +157,26 @@ export const load: PageServerLoad = async ({
 	const years = recentYears(today, firstYear).slice(0, YEARS_SHOWN);
 	const oldest = yearWindow(years.at(-1)!, today).start;
 	const earliest = monthWindow(firstMonth(rows, today), today).start;
-	const rates = await loadCdiRates(
-		earliest < oldest ? earliest : oldest,
-		today
+	const currencies = [
+		...new Set(assets.map((a) => a.currency).filter(isForeignCurrency))
+	];
+	const fxStart = new Date(Date.parse(earliest) - 7 * 86400000)
+		.toISOString()
+		.slice(0, 10);
+	const [rates, fxEntries] = await Promise.all([
+		loadCdiRates(earliest < oldest ? earliest : oldest, today),
+		Promise.all(
+			currencies.map(
+				async (currency) =>
+					[
+						currency,
+						await loadFxRates(currency, fxStart, today, supabase)
+					] as const
+			)
+		)
+	]);
+	const fxRates = new Map<string, Awaited<ReturnType<typeof loadFxRates>>>(
+		fxEntries
 	);
 
 	const positions = valuePositions(rows).filter(
@@ -201,9 +219,9 @@ export const load: PageServerLoad = async ({
 	}
 
 	return {
-		wealth: wealthHistory(rows, today, rates),
+		wealth: wealthHistory(rows, today, rates, undefined, fxRates),
 		personalWealth: assets.some((a) => a.owner_user_id !== user.id)
-			? wealthHistory(rows, today, rates, user.id)
+			? wealthHistory(rows, today, rates, user.id, fxRates)
 			: [],
 		performance: await buildPerformance(rows, positions, today),
 		// Passive income by month, with maturity payouts kept apart from the
