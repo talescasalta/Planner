@@ -337,3 +337,109 @@ it('rebuilds the Wise opening mark and separates USD return from FX and rescues'
 	expect(missing.issues[0]).toMatchObject({ opening: null, closing: 624 });
 	expect(missing.foreign![0]).toMatchObject({ gain: null, fxEffect: null });
 });
+
+describe('B3 monthly boundaries', () => {
+	const listed = { ...asset, product_key: 'TEST11', currency: 'BRL' };
+	const settlement = {
+		...buy,
+		event_date: '2026-01-24',
+		event_type: 'Transferência - Liquidação'
+	};
+	const portfolio = {
+		...rows,
+		assets: [listed],
+		events: [settlement],
+		quotes: [quote('2026-02-27', 110)]
+	};
+	it('shares the execution estimate across adjacent months until a quote arrives', () => {
+		const [jan, feb] = wealthHistory(portfolio, today, []);
+		expect(jan).toMatchObject({
+			closing: 1000,
+			gaps: 0,
+			gain: 0,
+			estimates: [{ method: 'liquidação', date: settlement.event_date }]
+		});
+		expect(feb).toMatchObject({ opening: 1000, gain: 100, gaps: 0 });
+		const [priced] = wealthHistory(
+			{ ...portfolio, quotes: rows.quotes },
+			today,
+			[]
+		);
+		expect(priced.closing).toBe(1100);
+		expect(priced.estimates).toBeUndefined();
+	});
+	it('rejects stale, inconsistent or unconfirmed executions', () => {
+		for (const changes of [
+			{ event_date: '2026-01-18' },
+			{ total_value: 1020 },
+			{ unit_price: null },
+			{ source: 'manual' as const }
+		]) {
+			expect(
+				wealthHistory(
+					{ ...portfolio, events: [{ ...settlement, ...changes }] },
+					today,
+					[]
+				)[0].gaps
+			).toBe(1);
+		}
+	});
+	it('marks only the remaining CDB balance at a same-day redemption price', () => {
+		const redemption = {
+			...sale,
+			event_type: 'RESGATE ANTECIPADO',
+			event_date: '2026-01-31'
+		};
+		const bank = {
+			...portfolio,
+			assets: [{ ...listed, product_key: 'CDB:TEST' }],
+			events: [buy, redemption]
+		};
+		const [jan] = wealthHistory(bank, today, []);
+		expect(jan).toMatchObject({
+			closing: 720,
+			gain: 200,
+			gaps: 0,
+			estimates: [{ method: 'resgate' }]
+		});
+		expect(
+			wealthHistory(
+				{ ...bank, events: [buy, { ...redemption, event_date: '2026-01-30' }] },
+				today,
+				[]
+			)[0].gaps
+		).toBe(1);
+	});
+	it('matches only complete cashless rights expirations', () => {
+		const transfer = {
+			...buy,
+			event_type: 'Transferência',
+			unit_price: null,
+			total_value: null
+		};
+		const expired = {
+			...transfer,
+			event_type: 'Direitos de Subscrição - Não Exercido',
+			direction: 'debit' as const,
+			event_date: '2026-01-22',
+			quantity: 13
+		};
+		const check = (event: EventRow) =>
+			wealthHistory(
+				{
+					...portfolio,
+					events: [transfer, { ...transfer, quantity: 3 }, event]
+				},
+				today,
+				[]
+			)[0];
+		expect(check(expired)).toMatchObject({
+			gaps: 0,
+			purchases: 0,
+			withdrawals: 0,
+			gain: 0
+		});
+		expect(check({ ...expired, quantity: 12 }).gaps).toBe(1);
+		expect(check({ ...expired, event_date: '2026-02-02' }).gaps).toBe(1);
+	});
+});

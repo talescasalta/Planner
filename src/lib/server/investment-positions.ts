@@ -87,7 +87,7 @@ const EFFECT_BY_TYPE: Record<string, EventEffect> = {
 	'cessao de direitos - solicitada': 'none'
 };
 
-function normalizeType(eventType: string): string {
+export function normalizeType(eventType: string): string {
 	return eventType.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
 

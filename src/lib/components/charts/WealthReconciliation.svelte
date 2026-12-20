@@ -9,6 +9,13 @@
 		labels: Record<string, { label: string }>;
 	} = $props();
 	let last = $derived(points[points.length - 1]);
+	let estimates = $derived([
+		...new Map(
+			points
+				.flatMap((p) => p.estimates ?? [])
+				.map((e) => [e.assetId + e.date, e])
+		).values()
+	]);
 	let issues = $derived(
 		points
 			.flatMap((p) => p.issues.map((issue) => ({ ...issue, month: p.month })))
@@ -108,6 +115,22 @@
 		)}
 	</div>
 </dl>
+{#if estimates.length}
+	<div class="mt-3 text-xs leading-relaxed text-text-muted">
+		<p>
+			Sem cotação recente, o saldo foi estimado pelo preço da operação. Isso
+			pode alterar o rendimento de cada mês.
+		</p>
+		{#each estimates as e (e.assetId + e.date)}
+			<p data-private>
+				{labels[e.assetId]?.label ?? 'Ativo'} · {e.method} de {e.date
+					.split('-')
+					.reverse()
+					.join('/')}
+			</p>
+		{/each}
+	</div>
+{/if}
 <p class="mt-3 text-xs leading-relaxed text-text-muted">
 	Aportes líquidos incluem reinvestimentos e descontam vendas e resgates. O
 	rendimento inclui proventos dos ativos avaliados. O pagamento sai da carteira
