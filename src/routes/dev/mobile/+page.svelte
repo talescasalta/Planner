@@ -100,7 +100,10 @@
 			<RulesPage data={{ ...rulesData, rules: [] }} />
 		</div>
 	{:else if view === 'wealth'}
-		<WealthEvolution history={wealthFixture} />
+		<WealthEvolution
+			labels={{ TEST11: { label: 'Fundo exemplo' } }}
+			history={wealthFixture}
+		/>
 	{:else if view === 'chart'}
 		<div class="rounded-lg bg-surface p-4 shadow">
 			<AppliedVsGrossChart data={appliedVsGrossData} />

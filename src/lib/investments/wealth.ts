@@ -1,4 +1,14 @@
+export interface WealthGap {
+	assetId: string;
+	opening: number | null;
+	closing: number | null;
+	netFlow: number;
+	amount: number;
+	reason: string;
+}
+
 export interface WealthMonth {
+	issues: WealthGap[];
 	month: string;
 	opening: number;
 	closing: number;
@@ -25,17 +35,16 @@ export function evolution(history: WealthMonth[], limit: number) {
 		gains = 0,
 		payouts = 0,
 		adjustments = 0;
-	let previous = months[0]?.opening ?? 0;
+	const opening = months[0]?.opening ?? 0;
 	return months.map((m) => {
 		contributions += m.purchases - m.withdrawals;
 		gains += m.gain;
 		payouts += income(m);
-		// An asset entering or leaving coverage is never a deposit or profit.
-		adjustments +=
-			m.closing - previous - (m.purchases - m.withdrawals) + income(m) - m.gain;
-		previous = m.closing;
+		const change = m.closing - opening;
+		for (const issue of m.issues) adjustments += issue.amount;
 		return {
 			...m,
+			change,
 			contributions,
 			gains,
 			payouts,

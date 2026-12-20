@@ -183,6 +183,7 @@
 		</div>
 	{:else if view === 'evolucao'}
 		<WealthEvolution
+			labels={data.labels}
 			history={ownerFilter === 'meus' ? data.personalWealth : data.wealth}
 		/>
 	{:else if view !== 'historico'}
