@@ -11,7 +11,7 @@ import {
 import { computeTaxReport, type TaxAssetRow } from '$lib/server/investment-tax';
 import type { QuoteRow } from '$lib/server/investment-positions';
 
-// Detail for one holding, fetched when the user opens it from the treemap or
+// Detail for one holding, fetched when the user opens it from the allocation bars or
 // the positions table. Read with the user's own client (RLS) and additionally
 // scoped by household, like every other read in this section.
 

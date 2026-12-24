@@ -1,7 +1,22 @@
 <script lang="ts">
 	import WealthReconciliation from './WealthReconciliation.svelte';
-	import { signedBrl, money, pct, monthName, monthShort } from '$lib/format';
-	import { evolution, income, type WealthMonth } from '$lib/investments/wealth';
+	import {
+		brl,
+		brlAxis,
+		gainClass,
+		signedBrl,
+		money,
+		pct,
+		monthName,
+		monthShort
+	} from '$lib/format';
+	import { axisScale } from './scale';
+	import {
+		evolution,
+		income,
+		missingBalances,
+		type WealthMonth
+	} from '$lib/investments/wealth';
 	let {
 		history,
 		labels
@@ -16,37 +31,35 @@
 		return i < 0 ? points.length - 1 : i;
 	});
 	let selected = $derived(points[index]);
+	const GUTTER = 60;
 	let width = $state(640);
-	let plot = $derived(Math.max(160, width - 56));
+	let plot = $derived(Math.max(160, width - GUTTER - 8));
 	let step = $derived(plot / Math.max(points.length, 1));
-	const x = (i: number) => 48 + step * (i + 0.5);
-	let low = $derived(Math.min(0, ...points.map((p) => p.base)));
-	let high = $derived(
-		Math.max(
-			1,
-			points[0]?.opening ?? 0,
-			...points.flatMap((p) => [p.base, p.closing])
+	const x = (i: number) => GUTTER + step * (i + 0.5);
+	let axis = $derived(
+		axisScale(
+			[points[0]?.opening ?? 0, ...points.flatMap((p) => [p.base, p.closing])],
+			3
 		)
 	);
-	const y = (v: number) => 172 - (158 * (v - low)) / (high - low);
+	const y = (v: number) => 172 - (158 * (v - axis.min)) / (axis.max - axis.min);
 	let peak = $derived(
-		Math.max(
-			1,
-			...points.flatMap((p) => [p.purchases, p.withdrawals, Math.abs(p.gain)])
-		)
+		axisScale(
+			points.flatMap((p) => [p.purchases, p.withdrawals, Math.abs(p.gain)]),
+			2
+		).max
 	);
 	const bar = (v: number) => (v / peak) * 52;
-	const compact = new Intl.NumberFormat('pt-BR', {
-		notation: 'compact',
-		maximumFractionDigits: 1
-	});
 	const missing = (p: WealthMonth) =>
 		p.gaps > 0 && p.closing === 0 && !p.measured;
 	const xy = (i: number, v: number) => x(i) + ',' + y(v);
 	let incomplete = $derived(points.filter((p) => p.gaps).length);
 
-	let accumulated = $derived(points.map((p) => p.rate));
-	let benchmark = $derived(points.map((p) => p.cdi));
+	let unknown = $derived(
+		points.length ? missingBalances(points) : { opening: true, closing: true }
+	);
+	let portfolioRate = $derived(compound(points.map((p) => p.rate)));
+	let cdiRate = $derived(compound(points.map((p) => p.cdi)));
 	function compound(values: (number | null)[]) {
 		if (values.some((v) => v === null)) return null;
 		return values.reduce<number>((n, v) => n * (1 + (v ?? 0)), 1) - 1;
@@ -54,7 +67,7 @@
 	function select(event: PointerEvent) {
 		const left = (event.currentTarget as HTMLElement).getBoundingClientRect()
 			.left;
-		const i = Math.floor((event.clientX - left - 48) / step);
+		const i = Math.floor((event.clientX - left - GUTTER) / step);
 		if (points[i]) chosen = points[i].month;
 	}
 </script>
@@ -85,6 +98,17 @@
 	</div>
 {/snippet}
 
+{#snippet headline(name: string, text: string, tone = 'text-text')}
+	<div class="min-w-0">
+		<dt class="text-xs text-text-muted">{name}</dt>
+		<dd
+			class="mt-1 text-lg font-semibold [overflow-wrap:anywhere] sm:text-xl {tone}"
+		>
+			{text}
+		</dd>
+	</div>
+{/snippet}
+
 <section aria-label="Evolução patrimonial" class="space-y-4">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h2 class="text-lg font-semibold">Evolução patrimonial</h2>
@@ -110,10 +134,31 @@
 				{monthShort(points[0].month)} – {monthShort(last.month)} · {points.length}
 				{points.length === 1 ? 'mês' : 'meses'} de histórico
 			</p>
-			<WealthReconciliation {points} {labels} />
-			<p class="mt-2 text-xs text-text-muted">
-				Carteira {pct(compound(accumulated))} · CDI {pct(compound(benchmark))}
-			</p>
+			<dl class="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-4">
+				{@render headline(
+					'Saldo final cotado',
+					unknown.closing ? '—' : brl(last.closing)
+				)}
+				{@render headline(
+					'Variação no período',
+					unknown.opening || unknown.closing ? '—' : signedBrl(last.change)
+				)}
+				{@render headline(
+					incomplete ? 'Rendimento parcial' : 'Rendimento',
+					points.some((p) => p.measured) ? signedBrl(last.gains) : '—',
+					gainClass(points.some((p) => p.measured) ? last.gains : null)
+				)}
+				{@render headline(
+					'Carteira × CDI',
+					`${pct(portfolioRate)} × ${pct(cdiRate)}`
+				)}
+			</dl>
+			{#if portfolioRate === null}
+				<p class="mt-2 text-xs text-text-muted">
+					A rentabilidade do período não é calculada quando falta cotação em
+					algum mês.
+				</p>
+			{/if}
 			<div class="mt-6 flex flex-wrap gap-x-4 gap-y-1 text-xs">
 				<span
 					><i class="mr-1 inline-block size-2 rounded-full bg-indigo-500"
@@ -138,20 +183,20 @@
 				class="mt-1 touch-pan-y"
 			>
 				<svg width="100%" height="202" aria-hidden="true">
-					{#each [high, (high + low) / 2, low] as tick (tick)}
+					{#each axis.ticks as tick (tick)}
 						<line
-							x1="48"
-							x2={48 + plot}
+							x1={GUTTER}
+							x2={GUTTER + plot}
 							y1={y(tick)}
 							y2={y(tick)}
 							class="stroke-border"
 						/>
 						<text
 							data-private
-							x="43"
+							x={GUTTER - 6}
 							y={y(tick) + 4}
 							text-anchor="end"
-							class="fill-text-muted text-[10px]">{compact.format(tick)}</text
+							class="fill-text-muted text-[10px]">{brlAxis(tick)}</text
 						>
 					{/each}
 					{#each points as p, position (p.month)}
@@ -237,15 +282,25 @@
 						{/if}
 					{/each}
 				</svg>
-				<div class="mt-3 flex flex-wrap gap-3 text-xs font-medium">
-					<span class="text-indigo-600">Aportes</span><span
-						class="text-amber-700">Vendas e resgates</span
-					><span class="text-income">Rendimento (+/−)</span>
+				<h3 class="mt-5 text-sm font-semibold">O que mudou em cada mês</h3>
+				<div class="mt-1 mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+					<span
+						><i class="mr-1 inline-block size-2 rounded-full bg-indigo-500"
+						></i>Aportes</span
+					>
+					<span
+						><i class="mr-1 inline-block size-2 rounded-full bg-amber-600"
+						></i>Vendas e resgates</span
+					>
+					<span
+						><i class="mr-1 inline-block size-2 rounded-full bg-income"
+						></i>Rendimento</span
+					>
 				</div>
 				<svg width="100%" height="124" aria-hidden="true">
 					<line
-						x1="48"
-						x2={48 + plot}
+						x1={GUTTER}
+						x2={GUTTER + plot}
 						y1="62"
 						y2="62"
 						class="stroke-text-muted"
@@ -253,10 +308,10 @@
 					{#each [peak, 0, -peak] as tick (tick)}
 						<text
 							data-private
-							x="43"
+							x={GUTTER - 6}
 							y={66 - bar(tick)}
 							text-anchor="end"
-							class="fill-text-muted text-[10px]">{compact.format(tick)}</text
+							class="fill-text-muted text-[10px]">{brlAxis(tick)}</text
 						>
 					{/each}
 					{#each points as p, i (p.month)}
@@ -303,6 +358,10 @@
 						(chosen = points[e.currentTarget.valueAsNumber].month)}
 				/>
 			</label>
+		</div>
+		<div class="rounded-xl border border-border bg-surface p-4 sm:p-5">
+			<h3 class="font-semibold">Como o saldo chegou até aqui</h3>
+			<WealthReconciliation {points} {labels} />
 		</div>
 		<div class="rounded-xl border border-border bg-surface p-4 sm:p-5">
 			<h3 class="mb-4 font-semibold">

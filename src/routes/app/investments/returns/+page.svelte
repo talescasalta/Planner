@@ -2,13 +2,17 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import WealthEvolution from '$lib/components/charts/WealthEvolution.svelte';
-	import ReturnGauge from '$lib/components/charts/ReturnGauge.svelte';
-	import AppliedVsGrossChart from '$lib/components/charts/AppliedVsGrossChart.svelte';
+	import DivergingBars from '$lib/components/charts/DivergingBars.svelte';
+	import LineChart from '$lib/components/charts/LineChart.svelte';
+	import MonthlyBars from '$lib/components/charts/MonthlyBars.svelte';
+	import ReturnComparison from '$lib/components/charts/ReturnComparison.svelte';
 	import { classColor } from '$lib/investments/classes';
 	import {
 		brl,
+		brlAxis,
 		cdiClass,
 		dateBr,
+		dateShort,
 		dayShort,
 		gainClass,
 		monthName,
@@ -101,7 +105,6 @@
 	// The money-weighted rate since the first contribution, which answers a
 	// different question from the month picker above it.
 	let perf = $derived(data.performance.sinceInception);
-	let incomeMax = $derived(Math.max(1, ...data.income.map((i) => i.recurring)));
 	let maturityMonths = $derived(data.income.filter((i) => i.maturity > 0));
 
 	// Two different questions about the same month: what moved the most, and
@@ -120,18 +123,58 @@
 			.sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain))
 			.slice(0, TOP)
 	);
-	let maxVariation = $derived(
-		Math.max(0.0001, ...byVariation.map((row) => Math.abs(row.returnRate ?? 0)))
-	);
-	let maxImpact = $derived(
-		Math.max(1, ...byImpact.map((row) => Math.abs(row.gain)))
-	);
-	const barWidth = (value: number | null, max: number) =>
-		Math.min(100, (Math.abs(value ?? 0) / max) * 100);
-
 	const label = (assetId: string) => data.labels[assetId]?.label ?? '—';
 	const color = (assetId: string) =>
 		classColor(data.labels[assetId]?.assetClass ?? 'outro');
+	const bar = (row: { assetId: string }, value: number, text: string) => ({
+		id: row.assetId,
+		label: label(row.assetId),
+		dot: color(row.assetId),
+		value,
+		text
+	});
+
+	const APPLIED_SERIES = [
+		{
+			id: 'applied',
+			name: 'Valor aplicado',
+			color: 'var(--color-chart-other)'
+		},
+		{ id: 'gross', name: 'Saldo bruto', color: 'var(--color-primary)' }
+	];
+	let appliedPoints = $derived(
+		data.applied.points.map(({ month: key, applied, gross }, index) => ({
+			x: index,
+			label: monthShort(key),
+			title: monthName(key),
+			values: { applied, gross }
+		}))
+	);
+	const CURVE_SERIES = [
+		{ id: 'cdi', name: 'CDI', color: 'var(--color-chart-other)' },
+		{ id: 'portfolio', name: 'Carteira', color: 'var(--color-primary)' }
+	];
+	// The indexes start at 100; the chart shows what each one returned since.
+	let curvePoints = $derived(
+		data.performance.curve.map((point) => ({
+			x: Date.parse(point.date),
+			label: dateShort(point.date),
+			title: dateBr(point.date),
+			values: {
+				portfolio: point.portfolioIndex / 100 - 1,
+				cdi: point.cdiIndex / 100 - 1
+			}
+		}))
+	);
+	const INCOME_SERIES = [
+		{ id: 'recurring', name: 'Renda recorrente', color: 'var(--color-income)' }
+	];
+	let incomePoints = $derived(
+		data.income.map((row) => ({
+			month: row.month,
+			values: { recurring: row.recurring }
+		}))
+	);
 </script>
 
 <svelte:head>
@@ -212,61 +255,43 @@
 		{/if}
 
 		{#if month}
-			<div class="grid gap-4 lg:grid-cols-[260px_1fr]">
-				<div
-					class="flex items-center justify-center rounded-lg border border-gray-200 bg-surface p-4"
-				>
-					<ReturnGauge
+			<div class="grid gap-4 lg:grid-cols-2">
+				<section class="rounded-lg border border-border bg-surface p-5">
+					<h2 class="text-sm font-medium text-text-muted">
+						Rendeu {IN_PERIOD[periodKind]}
+					</h2>
+					<p class={`mt-1 text-3xl font-semibold ${gainClass(month.gain)}`}>
+						{signedBrl(month.gain)}
+					</p>
+					<dl class="mt-4 space-y-2 text-sm">
+						{@render step('Saldo no início', brl(month.startValue))}
+						{@render step(
+							'Aportes, resgates e proventos',
+							signedBrl(month.netFlow)
+						)}
+						{@render step('Rendimento', signedBrl(month.gain))}
+						<div class="border-t border-border pt-2 font-semibold">
+							{@render step('Saldo no fim', brl(month.endValue))}
+						</div>
+					</dl>
+				</section>
+				<section class="rounded-lg border border-border bg-surface p-5">
+					<h2 class="mb-1 text-sm font-medium text-text-muted">
+						Carteira × CDI
+					</h2>
+					<ReturnComparison
 						portfolio={month.returnRate}
 						cdi={month.cdiRate}
-						label={periodName(month.key)}
-						centerValue={brl(month.endValue)}
-						centerCaption={`${signedBrl(month.gain)} ${IN_PERIOD[periodKind]}`}
-						percentOfCdi={month.percentOfCdi}
+						ofCdi={month.percentOfCdi}
 					/>
-				</div>
-				<div class="grid gap-3 sm:grid-cols-2">
-					<div class="rounded-lg border border-gray-200 bg-surface p-4">
-						<p class="text-xs text-gray-500">
-							Rendeu {IN_PERIOD[periodKind]}
-						</p>
-						<p class={`mt-1 text-2xl font-semibold ${gainClass(month.gain)}`}>
-							{signedBrl(month.gain)}
-						</p>
-						<p class="mt-1 text-[11px] text-gray-500">
-							{brl(month.startValue)} → {brl(month.endValue)}, com
-							{brl(month.netFlow)} de aportes líquidos
-						</p>
-					</div>
-					<div class="rounded-lg border border-gray-200 bg-surface p-4">
-						<p class="text-xs text-gray-500">Rentabilidade</p>
-						<p
-							class={`mt-1 text-2xl font-semibold ${gainClass(month.returnRate)}`}
-						>
-							{signedPct(month.returnRate)}
-						</p>
-						<p class="mt-1 text-[11px] text-gray-500">
-							CDI do período: {pct(month.cdiRate)}
-						</p>
-					</div>
-					<div
-						class="rounded-lg border border-gray-200 bg-surface p-4 sm:col-span-2"
-					>
-						<p class="text-xs text-gray-500">Equivalente a</p>
-						<p
-							class={`mt-1 text-2xl font-semibold ${cdiClass(month.percentOfCdi)}`}
-						>
-							{percentOfCdi(month.percentOfCdi)}
-						</p>
-						<p class="mt-1 text-[11px] text-gray-500">
-							Período de {dateBr(month.start)} a {dateBr(
-								month.end
-							)}{month.cdiEstimatedFrom
-								? `. CDI publicado até ${dateBr(month.cdiThrough)}; a partir de ${dateBr(month.cdiEstimatedFrom)}, estimado pela última taxa`
-								: ''}.
-						</p>
-					</div>
-				</div>
+					<p class="mt-4 text-xs text-text-muted">
+						Período de {dateBr(month.start)} a {dateBr(
+							month.end
+						)}{month.cdiEstimatedFrom
+							? `. CDI publicado até ${dateBr(month.cdiThrough)}; a partir de ${dateBr(month.cdiEstimatedFrom)}, estimado pela última taxa`
+							: ''}.
+					</p>
+				</section>
 			</div>
 
 			{#if month.cdiStale}
@@ -315,42 +340,13 @@
 					<p class="mt-1 text-xs text-gray-500">
 						Movimento percentual, independente do tamanho da posição.
 					</p>
-					<div class="mt-3 space-y-1">
-						{#each byVariation as row (row.assetId)}
-							<div class="flex items-center gap-2 text-xs">
-								<span
-									class="flex w-28 items-center gap-1.5 truncate text-gray-700"
-								>
-									<span
-										class="inline-block h-2 w-2 shrink-0 rounded-full"
-										style={`background:${color(row.assetId)}`}
-									></span>
-									<span class="truncate">{label(row.assetId)}</span>
-								</span>
-								<div class="flex flex-1 items-center">
-									<div class="flex h-4 w-1/2 justify-end">
-										{#if (row.returnRate ?? 0) < 0}
-											<div
-												class="h-4 rounded-l bg-red-400"
-												style={`width: ${barWidth(row.returnRate, maxVariation)}%`}
-											></div>
-										{/if}
-									</div>
-									<div class="h-4 w-px bg-gray-300"></div>
-									<div class="flex h-4 w-1/2">
-										{#if (row.returnRate ?? 0) > 0}
-											<div
-												class="h-4 rounded-r bg-emerald-500"
-												style={`width: ${barWidth(row.returnRate, maxVariation)}%`}
-											></div>
-										{/if}
-									</div>
-								</div>
-								<span class={`w-16 text-right ${gainClass(row.returnRate)}`}
-									>{signedPct(row.returnRate)}</span
-								>
-							</div>
-						{/each}
+					<div class="mt-4">
+						<DivergingBars
+							rows={byVariation.map((row) =>
+								bar(row, row.returnRate ?? 0, signedPct(row.returnRate))
+							)}
+							emptyMessage="Nenhum ativo com movimento no período."
+						/>
 					</div>
 				</div>
 
@@ -361,42 +357,13 @@
 					<p class="mt-1 text-xs text-gray-500">
 						Impacto em reais — o que realmente moveu o total.
 					</p>
-					<div class="mt-3 space-y-1">
-						{#each byImpact as row (row.assetId)}
-							<div class="flex items-center gap-2 text-xs">
-								<span
-									class="flex w-28 items-center gap-1.5 truncate text-gray-700"
-								>
-									<span
-										class="inline-block h-2 w-2 shrink-0 rounded-full"
-										style={`background:${color(row.assetId)}`}
-									></span>
-									<span class="truncate">{label(row.assetId)}</span>
-								</span>
-								<div class="flex flex-1 items-center">
-									<div class="flex h-4 w-1/2 justify-end">
-										{#if row.gain < 0}
-											<div
-												class="h-4 rounded-l bg-red-400"
-												style={`width: ${barWidth(row.gain, maxImpact)}%`}
-											></div>
-										{/if}
-									</div>
-									<div class="h-4 w-px bg-gray-300"></div>
-									<div class="flex h-4 w-1/2">
-										{#if row.gain > 0}
-											<div
-												class="h-4 rounded-r bg-emerald-500"
-												style={`width: ${barWidth(row.gain, maxImpact)}%`}
-											></div>
-										{/if}
-									</div>
-								</div>
-								<span class={`w-24 text-right ${gainClass(row.gain)}`}
-									>{signedBrl(row.gain)}</span
-								>
-							</div>
-						{/each}
+					<div class="mt-4">
+						<DivergingBars
+							rows={byImpact.map((row) =>
+								bar(row, row.gain, signedBrl(row.gain))
+							)}
+							emptyMessage="Nenhum ativo com movimento no período."
+						/>
 					</div>
 				</div>
 			</div>
@@ -468,7 +435,7 @@
 									<td class={`py-1 text-right ${cdiClass(row.percentOfCdi)}`}>
 										{row.percentOfCdi === null
 											? '—'
-											: `${row.percentOfCdi.toFixed(0)}%`}
+											: pct(row.percentOfCdi / 100, 0)}
 									</td>
 								</tr>
 							{/each}
@@ -512,7 +479,7 @@
 										<span class={`ml-1 ${cdiClass(row.percentOfCdi)}`}>
 											{row.percentOfCdi === null
 												? ''
-												: `· ${row.percentOfCdi.toFixed(0)}% CDI`}
+												: `· ${pct(row.percentOfCdi / 100, 0)} CDI`}
 										</span>
 									</p>
 								{/if}
@@ -526,12 +493,29 @@
 		<!-- ========================= HISTÓRICO ========================= -->
 		<div class="rounded-lg border border-gray-200 bg-surface p-4">
 			<h2 class="text-sm font-semibold text-gray-900">
-				Valor aplicado × saldo bruto
+				Quanto você aplicou e quanto vale hoje
 			</h2>
 			<p class="mt-1 mb-2 text-xs text-gray-500">
-				Últimos 12 meses. A faixa entre as linhas é o ganho acumulado.
+				Últimos 12 meses. A faixa entre as linhas é o resultado acumulado: verde
+				quando há ganho, vermelha quando há perda.
 			</p>
-			<AppliedVsGrossChart data={data.applied.points} />
+			<LineChart
+				label="Mês da evolução do valor aplicado"
+				points={appliedPoints}
+				series={APPLIED_SERIES}
+				band={{ lower: 'applied', upper: 'gross' }}
+				format={brl}
+				formatTick={brlAxis}
+				emptyMessage="Ainda não há meses suficientes com preço para desenhar a evolução."
+			>
+				{#snippet footer(point)}
+					{@render difference(
+						'Resultado',
+						point.values.gross - point.values.applied,
+						signedBrl(point.values.gross - point.values.applied)
+					)}
+				{/snippet}
+			</LineChart>
 			{#if data.applied.excludedCount > 0}
 				<p class="mt-2 text-xs text-amber-700">
 					{data.applied.excludedCount}
@@ -606,26 +590,32 @@
 
 			{#if data.performance.curve.length >= 2}
 				<div class="mt-4 border-t border-gray-100 pt-3">
-					<p class="mb-2 text-xs text-gray-500">
-						Evolução comparada (base 100 em {dateBr(
+					<h3 class="text-sm font-medium text-text">
+						Rentabilidade acumulada desde {dateBr(
 							data.performance.curve[0].date
-						)}) — carteira <span class="font-medium text-blue-700">azul</span>,
-						CDI
-						<span class="font-medium text-gray-500">cinza</span>
+						)}
+					</h3>
+					<p class="mt-1 mb-2 text-xs text-text-muted">
+						Linha da carteira acima da do CDI significa que ela rendeu mais.
 					</p>
-					<div class="space-y-1">
-						{#each data.performance.curve.slice(-10) as point (point.date)}
-							<div class="flex items-center gap-2 text-xs">
-								<span class="w-20 text-gray-500">{dateBr(point.date)}</span>
-								<span class="w-16 text-right font-medium text-blue-700"
-									>{point.portfolioIndex.toFixed(2)}</span
-								>
-								<span class="w-16 text-right text-gray-500"
-									>{point.cdiIndex.toFixed(2)}</span
-								>
-							</div>
-						{/each}
-					</div>
+					<LineChart
+						label="Dia da comparação com o CDI"
+						points={curvePoints}
+						series={CURVE_SERIES}
+						format={signedPct}
+						formatTick={(value) => pct(value, 1)}
+					>
+						{#snippet footer(point)}
+							{@render difference(
+								'Diferença',
+								point.values.portfolio - point.values.cdi,
+								signedPct(point.values.portfolio - point.values.cdi).replace(
+									'%',
+									' p.p.'
+								)
+							)}
+						{/snippet}
+					</LineChart>
 				</div>
 			{:else}
 				<p class="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-500">
@@ -648,22 +638,7 @@
 					Importe a movimentação da B3 para ver rendimentos e juros.
 				</p>
 			{:else}
-				<div class="space-y-1">
-					{#each data.income as row (row.month)}
-						<div class="flex items-center gap-2 text-xs">
-							<span class="w-14 text-gray-500">{monthShort(row.month)}</span>
-							<div class="h-4 flex-1 rounded bg-gray-100">
-								<div
-									class="h-4 rounded bg-emerald-500"
-									style={`width: ${Math.max(2, (row.recurring / incomeMax) * 100)}%`}
-								></div>
-							</div>
-							<span class="w-24 text-right text-gray-700"
-								>{brl(row.recurring)}</span
-							>
-						</div>
-					{/each}
-				</div>
+				<MonthlyBars points={incomePoints} series={INCOME_SERIES} average />
 				{#if maturityMonths.length > 0}
 					<p class="mt-3 border-t border-gray-100 pt-2 text-xs text-gray-500">
 						Fora da série (juros liberados no vencimento do papel, referentes a
@@ -677,3 +652,20 @@
 		</div>
 	{/if}
 </div>
+
+{#snippet step(name: string, value: string)}
+	<div class="flex justify-between gap-3">
+		<dt class="text-text-muted">{name}</dt>
+		<dd class="text-text tabular-nums">{value}</dd>
+	</div>
+{/snippet}
+
+{#snippet difference(name: string, value: number, text: string)}
+	<div>
+		<span class="block text-xs text-text-muted">{name}</span>
+		<span
+			class="mt-0.5 block text-sm font-semibold tabular-nums {gainClass(value)}"
+			>{text}</span
+		>
+	</div>
+{/snippet}

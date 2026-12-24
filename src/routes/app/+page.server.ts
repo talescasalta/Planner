@@ -34,6 +34,7 @@ import {
 import {
 	aggregateBy,
 	buildAboveNormal,
+	buildCategoryBaselines,
 	buildCategoryMonthTotals,
 	buildCategoryTrend,
 	buildHierarchy,
@@ -148,6 +149,7 @@ export const load: PageServerLoad = async ({
 		categoryTrend: { months: [], series: [], points: [] } as ReturnType<
 			typeof buildCategoryTrend
 		>,
+		categoryBaselines: {} as Record<string, number>,
 		aboveNormal: [] as ReturnType<typeof buildAboveNormal>,
 		savingsHistory: [] as ReturnType<typeof buildSavingsHistory>,
 		investmentFlows: {
@@ -249,6 +251,10 @@ export const load: PageServerLoad = async ({
 		expenseHierarchy: hierarchy,
 		totalExpenses: hierarchy.reduce((s, n) => s + n.total, 0),
 		categoryTrend: buildCategoryTrend(categoryMonthTotals),
+		categoryBaselines: buildCategoryBaselines(
+			categoryMonthTotals,
+			selectedMonth
+		),
 		aboveNormal: buildAboveNormal(categoryMonthTotals, selectedMonth),
 		savingsHistory,
 		investmentFlows: investmentFlowTotals(filteredAll, categoryMap),

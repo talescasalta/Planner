@@ -10,7 +10,7 @@ Planejador de finanças da casa, feito com SvelteKit e Supabase. Importa faturas
 
 - **Importação** de faturas e extratos em CSV (Nubank e Itaú reconhecidos direto), PDF, print ou texto colado. Reimportar não duplica.
 - **Classificação** por regras pessoais, que aprendem com cada correção, e por IA para o resto. Uma fila de revisão mostra o que precisa de confirmação.
-- **Visão geral do mês:** despesas, receitas, taxa de poupança, projeção do mês, gastos fora do normal, treemap de categorias com detalhamento e insights gerados por IA.
+- **Visão geral do mês:** despesas, receitas, taxa de poupança, projeção do mês, gastos fora do normal, ranking de categorias comparado à média com detalhamento e insights gerados por IA.
 - **Grupos:** quem pagou o quê, divisão por renda ou 50/50 e o acerto final entre os membros.
 - **Parcelas:** projeção das prestações futuras a partir das marcações `k/n` das faturas.
 - **Investimentos:** importação das planilhas da Área do Investidor da B3, cotações diárias, rendimento por período comparado ao CDI, renda fixa bancária pela taxa contratada e apuração de IR.

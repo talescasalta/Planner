@@ -36,10 +36,10 @@ describe('brlCompact', () => {
 
 describe('percentages', () => {
 	it('formats rates and handles missing values', () => {
-		expect(pct(0.0201)).toBe('2.01%');
+		expect(pct(0.0201)).toBe('2,01%');
 		expect(pct(null)).toBe('—');
-		expect(signedPct(0.0201)).toBe('+2.01%');
-		expect(signedPct(-0.0032)).toBe('-0.32%');
+		expect(signedPct(0.0201)).toBe('+2,01%');
+		expect(signedPct(-0.0032)).toBe('-0,32%');
 		expect(percentOfCdi(214.4)).toBe('214% do CDI');
 		expect(percentOfCdi(null)).toBe('—');
 	});

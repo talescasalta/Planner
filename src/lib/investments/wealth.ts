@@ -68,3 +68,13 @@ export function evolution(history: WealthMonth[], limit: number) {
 		};
 	});
 }
+
+// A balance of zero caused by a missing price is unknown, not zero.
+export function missingBalances(points: WealthMonth[]) {
+	const first = points[0];
+	const last = points[points.length - 1];
+	return {
+		opening: !first.opening && first.issues.some((g) => g.opening === null),
+		closing: !last.closing && last.issues.some((g) => g.closing === null)
+	};
+}

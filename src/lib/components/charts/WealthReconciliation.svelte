@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { brl, signedBrl, monthShort } from '$lib/format';
-	import type { evolution } from '$lib/investments/wealth';
+	import { missingBalances, type evolution } from '$lib/investments/wealth';
 	let {
 		points,
 		labels
@@ -23,12 +23,7 @@
 	);
 	let partial = $derived(issues.length > 0);
 	let measured = $derived(points.some((p) => p.measured));
-	let openingMissing = $derived(
-		!points[0].opening && points[0].issues.some((g) => g.opening === null)
-	);
-	let closingMissing = $derived(
-		!last.closing && last.issues.some((g) => g.closing === null)
-	);
+	let missing = $derived(missingBalances(points));
 </script>
 
 {#snippet item(label: string, n: number | null, signed = true)}
@@ -43,7 +38,7 @@
 <dl class="mt-3 space-y-2 text-sm">
 	{@render item(
 		'Saldo inicial cotado',
-		openingMissing ? null : points[0].opening,
+		missing.opening ? null : points[0].opening,
 		false
 	)}
 	{@render item('Aportes líquidos', last.contributions)}
@@ -104,14 +99,14 @@
 	<div class="border-t border-border pt-2">
 		{@render item(
 			'Saldo final cotado',
-			closingMissing ? null : last.closing,
+			missing.closing ? null : last.closing,
 			false
 		)}
 	</div>
 	<div class="font-semibold">
 		{@render item(
 			'Variação do saldo cotado',
-			openingMissing || closingMissing ? null : last.change
+			missing.opening || missing.closing ? null : last.change
 		)}
 	</div>
 </dl>

@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { fromAction } from 'svelte/attachments';
-	import { dateShort, formatMonthLong, money } from '$lib/format';
+	import {
+		dateShort,
+		formatMonthLong,
+		money,
+		monthName,
+		monthShort
+	} from '$lib/format';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
@@ -16,16 +22,15 @@
 		X
 	} from 'lucide-svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import CategoryBars from '$lib/components/charts/CategoryBars.svelte';
-	import CategoryTreemap from '$lib/components/charts/CategoryTreemap.svelte';
+	import CategoryBars, {
+		type CategorySelection
+	} from '$lib/components/charts/CategoryBars.svelte';
+	import MonthlyBars from '$lib/components/charts/MonthlyBars.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import StatTile from '$lib/components/ui/StatTile.svelte';
 	import { SubmitState } from '$lib/submit-state.svelte';
-	import type { TreemapSelection } from '$lib/components/charts/CategoryTreemap.svelte';
-	import MonthlyTrendChart from '$lib/components/charts/MonthlyTrendChart.svelte';
-	import CategoryTrendChart from '$lib/components/charts/CategoryTrendChart.svelte';
 	import OnboardingChecklist from '$lib/components/OnboardingChecklist.svelte';
 	import { buildOnboardingSteps } from '$lib/onboarding';
 
@@ -79,7 +84,7 @@
 			// Private mode: it stays dismissed until the page reloads.
 		}
 	}
-	let selection = $state<TreemapSelection | null>(null);
+	let selection = $state<CategorySelection | null>(null);
 	// The selection detail is an aside from lg up and a Sheet below it.
 	const LARGE_QUERY = '(min-width: 1024px)';
 	let isLarge = $state(false);
@@ -95,7 +100,30 @@
 		data.categoryTrend ?? { months: [], series: [], points: [] }
 	);
 	let aboveNormal = $derived(data.aboveNormal ?? []);
+	let categoryBaselines = $derived(data.categoryBaselines ?? {});
 	let savingsHistory = $derived(data.savingsHistory ?? []);
+
+	const CASH_FLOW_SERIES = [
+		{ id: 'credits', name: 'Receitas', color: 'var(--color-income)' },
+		{ id: 'expenses', name: 'Despesas', color: 'var(--color-expense)' }
+	];
+	let cashFlowPoints = $derived(
+		monthlyTrend.map(({ month, credits, expenses }) => ({
+			month,
+			values: { credits, expenses }
+		}))
+	);
+	// Gray is kept for the leftovers, so it never reads as a real category.
+	const LEFTOVER_IDS = ['__others__', '__uncategorized__'];
+	let categorySeries = $derived.by(() => {
+		let slot = 0;
+		return categoryTrend.series.map((item) => ({
+			...item,
+			color: LEFTOVER_IDS.includes(item.id)
+				? 'var(--color-chart-other)'
+				: `var(--color-chart-${++slot})`
+		}));
+	});
 	let fixedVsVariable = $derived(
 		data.fixedVsVariable ?? { fixedTotal: 0, variableTotal: 0, topFixed: [] }
 	);
@@ -106,6 +134,14 @@
 
 	let currentSavings = $derived(
 		savingsHistory.find((h) => h.month === selectedMonth) ?? null
+	);
+	// The bars fill the strip at the best (or worst) month, so small rates stay
+	// comparable. Capped at 100%: a month with almost no income can be -900%.
+	let savingsPeak = $derived(
+		Math.max(
+			0.01,
+			...savingsHistory.map((h) => Math.min(1, Math.abs(h.rate ?? 0)))
+		)
 	);
 	let fixedShare = $derived.by(() => {
 		const total = fixedVsVariable.fixedTotal + fixedVsVariable.variableTotal;
@@ -233,14 +269,6 @@
 	function formatPercent(value: number) {
 		return `${Math.round(value * 100)}%`;
 	}
-
-	function shortMonthLabel(month: string) {
-		const [year, monthNumber] = month.split('-').map(Number);
-		if (!year || !monthNumber) return month;
-		return new Date(year, monthNumber - 1, 1)
-			.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' })
-			.replace('.', '');
-	}
 </script>
 
 <svelte:head>
@@ -254,7 +282,7 @@
 				Visão geral
 			</p>
 			<h2 class="mt-1 text-2xl font-semibold text-text">
-				{selectedMonth ? formatMonthLong(selectedMonth) : 'Sem dados'}
+				{selectedMonth ? monthName(selectedMonth) : 'Sem dados'}
 			</h2>
 		</div>
 
@@ -482,13 +510,28 @@
 				{#snippet hint()}
 					<p>Poupança do mês: {money(monthSavings)}</p>
 					{#if savingsHistory.length > 1}
-						<div class="mt-2 flex h-8 items-end gap-1" aria-hidden="true">
+						<!-- Months that saved go up from the line, months that overspent go down. -->
+						<div class="mt-2 flex h-10 gap-1" aria-hidden="true">
 							{#each savingsHistory as h (h.month)}
+								{const rate = $derived(
+									Math.max(-1, Math.min(1, (h.rate ?? 0) / savingsPeak))
+								)}
 								<div
-									class={`min-w-0 flex-1 rounded-sm ${h.rate == null ? 'bg-gray-200' : h.rate >= 0 ? 'bg-income' : 'bg-expense'} ${h.month === selectedMonth ? '' : 'opacity-50'}`}
-									style={`height: ${h.rate == null ? 6 : Math.max(6, Math.min(100, Math.abs(h.rate) * 100)) * 0.32}px`}
-									title={`${shortMonthLabel(h.month)}: ${h.rate == null ? 'sem receitas' : formatPercent(h.rate)}`}
-								></div>
+									class="relative min-w-0 flex-1 {h.month === selectedMonth
+										? ''
+										: 'opacity-50'}"
+									title={`${monthShort(h.month)}: ${h.rate == null ? 'sem receitas' : formatPercent(h.rate)}`}
+								>
+									<div
+										class="absolute inset-x-0 top-1/2 border-t border-gray-400"
+									></div>
+									<div
+										class="absolute inset-x-0 mx-auto max-w-4 {rate < 0
+											? 'top-1/2 rounded-b-sm bg-expense'
+											: 'bottom-1/2 rounded-t-sm bg-income'}"
+										style:height="{Math.abs(rate) * 50}%"
+									></div>
+								</div>
 							{/each}
 						</div>
 					{/if}
@@ -536,36 +579,36 @@
 
 		<Card
 			title="Para onde foi o dinheiro"
-			subtitle={selection
-				? 'Clique fora ou em outro item para mudar o foco'
-				: 'Clique em um item para ver as transações.'}
+			subtitle="Abra uma categoria e escolha um item para ver as transações."
 		>
 			{#snippet actions()}
-				<p class="text-lg font-semibold text-text tabular-nums">
+				<p class="text-lg font-semibold text-text">
 					{money(totalExpenses)}
 				</p>
 			{/snippet}
-			<div
-				class={`grid gap-4 ${selection ? 'lg:grid-cols-[1fr_360px]' : 'grid-cols-1'}`}
-			>
-				<div class="hidden min-w-0 sm:block">
-					<CategoryTreemap
-						nodes={expenseHierarchy}
-						height={460}
-						selected={selection}
-						onSelect={(s) => (selection = s)}
-					/>
-				</div>
-				<div class="sm:hidden">
+			<div class="grid gap-6 lg:grid-cols-[1fr_340px]">
+				<div class="min-w-0">
 					<CategoryBars
 						nodes={expenseHierarchy}
+						baselines={categoryBaselines}
 						selected={selection}
 						onSelect={(s) => (selection = s)}
 					/>
+					{#if Object.keys(categoryBaselines).length > 0}
+						<p
+							class="mt-3 flex items-center gap-2 px-2 text-xs text-text-muted"
+						>
+							<span
+								class="inline-block h-4 w-0.5 rounded bg-text"
+								aria-hidden="true"
+							></span>
+							Média dos meses anteriores. Barra além da marca é gasto acima do normal.
+						</p>
+					{/if}
 				</div>
 				{#if selection}
 					<aside
-						class="hidden h-[460px] flex-col rounded-md border border-border bg-canvas lg:flex"
+						class="hidden max-h-[460px] flex-col self-start rounded-md border border-border bg-canvas lg:sticky lg:top-4 lg:flex"
 					>
 						<div
 							class="flex items-start justify-between border-b border-border bg-surface px-4 py-3"
@@ -600,45 +643,62 @@
 						</div>
 					</aside>
 				{/if}
+				<div class={selection ? 'lg:hidden' : ''}>
+					{@render unusualSpending()}
+				</div>
 			</div>
 		</Card>
 
 		<section class="grid grid-cols-1 gap-4 xl:grid-cols-2">
 			<Card
-				title="Fora do normal em {formatMonthLong(selectedMonth)}"
-				subtitle="Comparado à média dos meses anteriores"
+				class={categoryTrend.months.length >= 2 ? '' : 'xl:col-span-2'}
+				title="Entrou mais do que saiu?"
+				subtitle="Receitas e despesas dos últimos meses"
 			>
-				<div class="space-y-3">
-					{#each aboveNormal as item (item.id)}
-						<div class="flex items-start justify-between gap-3">
-							<div class="min-w-0">
-								<p class="truncate text-sm font-medium text-text">
-									{item.name}
-								</p>
-								<p class="text-[11px] text-text-muted">
-									{money(item.current)} vs média {money(item.baseline)}
-								</p>
-							</div>
-							<span
-								class={`shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ${item.delta > 0 ? 'bg-rose-50 text-expense' : 'bg-emerald-50 text-income'}`}
+				<MonthlyBars
+					mode="grouped"
+					points={cashFlowPoints}
+					series={CASH_FLOW_SERIES}
+					initialMonth={selectedMonth}
+					emptyMessage="Sem dados de evolução."
+				>
+					{#snippet footer(point)}
+						{const left = $derived(
+							point.values.credits - point.values.expenses
+						)}
+						<div>
+							<span class="block text-xs text-text-muted"
+								>{left < 0 ? 'Faltou' : 'Sobrou'}</span
 							>
-								{item.delta > 0 ? '+' : '−'}{money(
-									Math.abs(item.delta)
-								)}{item.deltaPercent != null
-									? ` (${item.delta > 0 ? '+' : '−'}${Math.abs(item.deltaPercent)}%)`
-									: ''}
-							</span>
+							<span
+								class="mt-0.5 block text-sm font-semibold tabular-nums {left < 0
+									? 'text-expense'
+									: 'text-income'}">{money(Math.abs(left))}</span
+							>
 						</div>
-					{/each}
-					{#if aboveNormal.length === 0}
-						<p class="text-xs text-text-muted">
-							Nada fora do padrão — ou ainda não há meses anteriores suficientes
-							para comparar.
-						</p>
-					{/if}
-				</div>
+					{/snippet}
+				</MonthlyBars>
 			</Card>
 
+			{#if categoryTrend.months.length >= 2}
+				<Card
+					title="Como cada categoria evoluiu"
+					subtitle="Toque no nome de uma categoria para vê-la sozinha"
+				>
+					<MonthlyBars
+						points={categoryTrend.points}
+						series={categorySeries}
+						initialMonth={selectedMonth}
+						isolatable
+						average
+					/>
+				</Card>
+			{/if}
+		</section>
+
+		<section
+			class="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2"
+		>
 			<Card
 				title="Insights do mês"
 				subtitle="Resumo gerado por IA a partir dos números de {formatMonthLong(
@@ -686,150 +746,121 @@
 					</p>
 				{/if}
 			</Card>
-		</section>
 
-		<section class="grid grid-cols-1 gap-4 xl:grid-cols-3">
-			{#if categoryTrend.months.length >= 2}
+			{#if installmentForecast.totalCommitted > 0}
 				<Card
-					class="xl:col-span-2"
-					title="Evolução por categoria"
-					subtitle="Despesas mensais das principais categorias (últimos {categoryTrend
-						.months.length} meses)"
+					title="Parcelas nos próximos meses"
+					subtitle="{money(
+						installmentForecast.totalCommitted
+					)} já comprometidos em compras parceladas"
 				>
-					<CategoryTrendChart
-						series={categoryTrend.series}
-						points={categoryTrend.points}
-					/>
+					<div class="space-y-3">
+						{#each installmentForecast.months as m (m.month)}
+							<div>
+								<div class="flex items-center justify-between gap-3 text-sm">
+									<span class="text-gray-700 first-letter:uppercase"
+										>{formatMonthLong(m.month)}</span
+									>
+									<span class="font-medium text-text tabular-nums"
+										>{money(m.total)}
+										<span class="text-xs font-normal text-text-muted"
+											>· {m.count}
+											{m.count === 1 ? 'parcela' : 'parcelas'}</span
+										></span
+									>
+								</div>
+								<div class="mt-1 h-2 rounded bg-gray-500/10">
+									<div
+										class="h-2 rounded bg-primary"
+										style={`width: ${Math.round((m.total / maxForecastTotal) * 100)}%`}
+									></div>
+								</div>
+							</div>
+						{/each}
+					</div>
 				</Card>
 			{/if}
 
-			<Card
-				class={categoryTrend.months.length >= 2 ? '' : 'xl:col-span-3'}
-				title="Receitas vs despesas"
-				subtitle="Últimos 6 meses"
-			>
-				<MonthlyTrendChart data={monthlyTrend} />
-			</Card>
-		</section>
-
-		{#if installmentForecast.totalCommitted > 0}
-			<Card
-				title="Parcelas nos próximos meses"
-				subtitle="{money(
-					installmentForecast.totalCommitted
-				)} já comprometidos em compras parceladas"
-			>
-				<div class="space-y-3">
-					{#each installmentForecast.months as m (m.month)}
-						<div>
-							<div class="flex items-center justify-between gap-3 text-sm">
-								<span class="text-gray-700 first-letter:uppercase"
-									>{formatMonthLong(m.month)}</span
-								>
-								<span class="font-medium text-text tabular-nums"
-									>{money(m.total)}
-									<span class="text-xs font-normal text-text-muted"
-										>· {m.count} {m.count === 1 ? 'parcela' : 'parcelas'}</span
-									></span
-								>
-							</div>
-							<div class="mt-1 h-2 rounded bg-gray-100">
-								<div
-									class="h-2 rounded bg-violet-500"
-									style={`width: ${Math.round((m.total / maxForecastTotal) * 100)}%`}
-								></div>
-							</div>
-						</div>
-					{/each}
-				</div>
-			</Card>
-		{/if}
-
-		{#if showFixedVsVariable || hasInvestmentFlows}
-			<section class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-				{#if showFixedVsVariable}
-					<Card title="Fixos vs variáveis">
-						<p class="text-2xl font-semibold text-text tabular-nums">
-							{fixedShare}%
-							<span class="text-sm font-medium text-text-muted">fixos</span>
-						</p>
-						<div class="mt-2 flex h-2 overflow-hidden rounded bg-gray-100">
-							<div class="h-2 bg-primary" style={`width: ${fixedShare}%`}></div>
-						</div>
-						<p class="mt-1 text-xs text-text-muted">
-							{money(fixedVsVariable.fixedTotal)} recorrentes/parcelas · {money(
-								fixedVsVariable.variableTotal
-							)} variáveis
-						</p>
-						{#if fixedVsVariable.topFixed.length > 0}
-							<ul class="mt-2 space-y-0.5 text-[11px] text-text-muted">
-								{#each fixedVsVariable.topFixed.slice(0, 3) as item (item.name)}
-									<li class="flex justify-between gap-2">
-										<span class="truncate">{item.name}</span><span
-											class="shrink-0">{money(item.total)}</span
-										>
-									</li>
-								{/each}
-							</ul>
-						{/if}
-					</Card>
-				{/if}
-
-				{#if hasInvestmentFlows}
-					<Card title="Investimentos no mês">
-						<ul class="space-y-1.5 text-sm text-gray-700">
-							<li class="flex justify-between gap-3">
-								<a
-									class="hover:text-primary"
-									href={resolve(transactionHref('contribution'))}>Aportes</a
-								>
-								<span class="tabular-nums"
-									>{money(data.investmentFlows.contributions)}</span
-								>
-							</li>
-							<li class="flex justify-between gap-3">
-								<a
-									class="hover:text-primary"
-									href={resolve(transactionHref('redemption'))}>Resgates</a
-								>
-								<span class="tabular-nums"
-									>{money(data.investmentFlows.redemptions)}</span
-								>
-							</li>
-							<li class="flex justify-between gap-3">
-								<span>Líquido</span>
-								<span class="tabular-nums"
-									>{money(data.investmentFlows.net)}</span
-								>
-							</li>
-							<li class="flex justify-between gap-3">
-								<a
-									class="hover:text-primary"
-									href={resolve(transactionHref('investment_income'))}
-									>Proventos</a
-								>
-								<span class="tabular-nums"
-									>{money(data.investmentFlows.investmentIncome)}</span
-								>
-							</li>
-							<li class="flex justify-between gap-3 font-medium">
-								<span>Capital novo investido</span>
-								<span
-									class="tabular-nums {data.investmentFlows.newCapital < 0
-										? 'text-expense'
-										: 'text-text'}"
-									>{money(data.investmentFlows.newCapital)}</span
-								>
-							</li>
+			{#if showFixedVsVariable}
+				<Card title="Fixos vs variáveis">
+					<p class="text-2xl font-semibold text-text tabular-nums">
+						{fixedShare}%
+						<span class="text-sm font-medium text-text-muted">fixos</span>
+					</p>
+					<div class="mt-2 flex h-2 overflow-hidden rounded bg-gray-500/10">
+						<div class="h-2 bg-primary" style={`width: ${fixedShare}%`}></div>
+					</div>
+					<p class="mt-1 text-xs text-text-muted">
+						{money(fixedVsVariable.fixedTotal)} recorrentes/parcelas · {money(
+							fixedVsVariable.variableTotal
+						)} variáveis
+					</p>
+					{#if fixedVsVariable.topFixed.length > 0}
+						<ul class="mt-2 space-y-0.5 text-[11px] text-text-muted">
+							{#each fixedVsVariable.topFixed.slice(0, 3) as item (item.name)}
+								<li class="flex justify-between gap-2">
+									<span class="truncate">{item.name}</span><span
+										class="shrink-0">{money(item.total)}</span
+									>
+								</li>
+							{/each}
 						</ul>
-						<p class="mt-2 text-xs text-text-muted">
-							Capital novo = aportes líquidos − proventos: reinvestir proventos
-							não é poupança nova.
-						</p>
-					</Card>
-				{/if}
-			</section>
-		{/if}
+					{/if}
+				</Card>
+			{/if}
+
+			{#if hasInvestmentFlows}
+				<Card title="Investimentos no mês">
+					<ul class="space-y-1.5 text-sm text-gray-700">
+						<li class="flex justify-between gap-3">
+							<a
+								class="hover:text-primary"
+								href={resolve(transactionHref('contribution'))}>Aportes</a
+							>
+							<span class="tabular-nums"
+								>{money(data.investmentFlows.contributions)}</span
+							>
+						</li>
+						<li class="flex justify-between gap-3">
+							<a
+								class="hover:text-primary"
+								href={resolve(transactionHref('redemption'))}>Resgates</a
+							>
+							<span class="tabular-nums"
+								>{money(data.investmentFlows.redemptions)}</span
+							>
+						</li>
+						<li class="flex justify-between gap-3">
+							<span>Líquido</span>
+							<span class="tabular-nums">{money(data.investmentFlows.net)}</span
+							>
+						</li>
+						<li class="flex justify-between gap-3">
+							<a
+								class="hover:text-primary"
+								href={resolve(transactionHref('investment_income'))}
+								>Proventos</a
+							>
+							<span class="tabular-nums"
+								>{money(data.investmentFlows.investmentIncome)}</span
+							>
+						</li>
+						<li class="flex justify-between gap-3 font-medium">
+							<span>Capital novo investido</span>
+							<span
+								class="tabular-nums {data.investmentFlows.newCapital < 0
+									? 'text-expense'
+									: 'text-text'}">{money(data.investmentFlows.newCapital)}</span
+							>
+						</li>
+					</ul>
+					<p class="mt-2 text-xs text-text-muted">
+						Capital novo = aportes líquidos − proventos: reinvestir proventos
+						não é poupança nova.
+					</p>
+				</Card>
+			{/if}
+		</section>
 
 		<Card title="Transações recentes">
 			<div class="overflow-x-auto rounded-md border border-gray-100">
@@ -874,7 +905,7 @@
 			<section class="grid grid-cols-1 gap-4 xl:grid-cols-2">
 				{#if byProfile.length > 1}
 					<Card title="Por perfil">
-						{@render shareRows(byProfile, 'bg-sky-500')}
+						{@render shareRows(byProfile, 'bg-primary')}
 					</Card>
 				{/if}
 				{#if byPayer.length > 1}
@@ -886,6 +917,44 @@
 		{/if}
 	{/if}
 </div>
+
+{#snippet unusualSpending()}
+	<section class="rounded-md bg-canvas p-4">
+		<h4 class="text-sm font-semibold text-text">Fora do normal</h4>
+		<p class="mt-0.5 mb-3 text-xs text-text-muted">
+			Comparado à média dos meses anteriores
+		</p>
+		<div class="space-y-3">
+			{#each aboveNormal as item (item.id)}
+				<div class="flex items-start justify-between gap-3">
+					<div class="min-w-0">
+						<p class="truncate text-sm font-medium text-text">
+							{item.name}
+						</p>
+						<p class="text-[11px] text-text-muted">
+							{money(item.current)} vs média {money(item.baseline)}
+						</p>
+					</div>
+					<span
+						class={`shrink-0 rounded px-1.5 py-0.5 text-xs font-medium ${item.delta > 0 ? 'bg-rose-50 text-expense' : 'bg-emerald-50 text-income'}`}
+					>
+						{item.delta > 0 ? '+' : '−'}{money(
+							Math.abs(item.delta)
+						)}{item.deltaPercent != null
+							? ` (${item.delta > 0 ? '+' : '−'}${Math.abs(item.deltaPercent)}%)`
+							: ''}
+					</span>
+				</div>
+			{/each}
+			{#if aboveNormal.length === 0}
+				<p class="text-xs text-text-muted">
+					Nada fora do padrão — ou ainda não há meses anteriores suficientes
+					para comparar.
+				</p>
+			{/if}
+		</div>
+	</section>
+{/snippet}
 
 {#snippet shareRows(
 	rows: { id: string; name: string; total: number; share: number }[],
@@ -901,7 +970,7 @@
 					>
 				</div>
 				<div class="mt-1 flex items-center gap-2">
-					<div class="h-2 flex-1 rounded bg-gray-100">
+					<div class="h-2 flex-1 rounded bg-gray-500/10">
 						<div
 							class="h-2 rounded {barClass}"
 							style={`width: ${row.share}%`}

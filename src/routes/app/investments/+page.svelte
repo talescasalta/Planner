@@ -3,7 +3,7 @@
 	import { SvelteMap } from 'svelte/reactivity';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import CategoryTreemap from '$lib/components/charts/CategoryTreemap.svelte';
+	import CategoryBars from '$lib/components/charts/CategoryBars.svelte';
 	import AssetDetailPanel from '$lib/components/investments/AssetDetailPanel.svelte';
 	import CarryRateCard from '$lib/components/investments/CarryRateCard.svelte';
 	import { CLASS_COLORS, classColor } from '$lib/investments/classes';
@@ -23,7 +23,7 @@
 	);
 	let total = $derived(positions.reduce((sum, p) => sum + p.value, 0));
 
-	// Positions table: class filter (shared with the treemap), free-text
+	// Positions table: class filter (shared with the allocation bars), free-text
 	// search and sortable columns.
 	type SortKey = 'value' | 'label' | 'classLabel' | 'quantity' | 'price';
 	let classFilter = $state('todas');
@@ -83,7 +83,7 @@
 		return sortAsc ? ' ↑' : ' ↓';
 	}
 
-	// Class → assets treemap, computed client-side so the owner filter applies.
+	// Class → assets, computed client-side so the owner filter applies.
 	let allocation = $derived.by(() => {
 		const byClass = new SvelteMap<
 			string,
@@ -310,8 +310,8 @@
 			<div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
 				<h2 class="text-sm font-semibold text-gray-900">Alocação por classe</h2>
 				<p class="text-xs text-gray-500">
-					Clique numa classe para filtrar a tabela, ou num ativo para abrir o
-					detalhe.
+					Abra uma classe para ver os ativos e filtrar a tabela. Escolha um
+					ativo para abrir o detalhe.
 				</p>
 			</div>
 			{#if allocation.length === 0}
@@ -319,13 +319,14 @@
 					Nenhuma posição com valor para este filtro.
 				</p>
 			{:else}
-				<CategoryTreemap
+				<CategoryBars
 					nodes={allocation}
-					height={360}
 					colors={CLASS_COLORS}
-					emptyMessage="Nenhuma posição com valor."
-					selectedGroupId={classFilter === 'todas' ? null : classFilter}
-					onSelectGroup={(id) => (classFilter = id ?? 'todas')}
+					limit={10}
+					bind:expandedId={
+						() => (classFilter === 'todas' ? null : classFilter),
+						(id) => (classFilter = id ?? 'todas')
+					}
 					onSelect={(sel) => (selectedAssetId = sel?.subcategoryId ?? null)}
 				/>
 			{/if}
