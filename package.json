@@ -65,7 +65,7 @@
 		"exceljs": "^4.4.0",
 		"fflate": "^0.8.3",
 		"lucide-svelte": "^1.0.1",
-		"papaparse": "^5.5.4",
+		"papaparse": "^5.7.2",
 		"unpdf": "^1.8.0",
 		"zod": "^4.6.6"
 	},
