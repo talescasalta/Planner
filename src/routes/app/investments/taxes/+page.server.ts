@@ -25,6 +25,7 @@ export const load: PageServerLoad = async ({
 		months: [],
 		costs: [],
 		assets: [],
+		salesWithoutCost: [],
 		darfStatus: [],
 		carryforward: null
 	};
@@ -81,6 +82,13 @@ export const load: PageServerLoad = async ({
 	return {
 		months: report.months,
 		carryforward: report.carryforwardLosses,
+		salesWithoutCost: report.salesWithoutCost.map((sale) => ({
+			assetId: sale.assetId,
+			label: labelByAsset.get(sale.assetId) ?? sale.assetId,
+			date: sale.date,
+			quantity: sale.quantity,
+			saleValue: sale.saleValue
+		})),
 		costs: report.costs.map((cost) => ({
 			...cost,
 			label: labelByAsset.get(cost.assetId) ?? cost.assetId

@@ -661,6 +661,23 @@ describe('appliedSeries', () => {
 });
 
 describe('monthReturn', () => {
+	it.each(['2026-08-03', '2026-08-28'])(
+		'gives a one-asset portfolio the rate of the asset (contribution on %s)',
+		(date) => {
+			const result = monthReturn(
+				['a1'],
+				'2026-08',
+				'2026-09-01',
+				[snapshot({ quantity: 1000, net_value: 100000, close_price: 100 })],
+				[event({ event_date: date, quantity: 1000, total_value: 100000 })],
+				[quote('2026-07-31', 100), quote('2026-08-31', 101)],
+				[]
+			);
+			expect(result.assets[0].returnRate).not.toBeNull();
+			expect(result.returnRate).toBeCloseTo(result.assets[0].returnRate!, 12);
+		}
+	);
+
 	it('weights the portfolio rate by size, not by asset count', () => {
 		const snapshots = [
 			snapshot({

@@ -12,7 +12,16 @@ import {
 import { learnFromTransactionAdjustment } from '$lib/server/learning';
 import { filterCategoriesForUser } from '$lib/server/gabarito';
 import { loadUserCategoryExclusions } from '$lib/server/categories';
+import { classifyTransactions } from '$lib/server/classifier';
+import { checkPersistentRateLimit } from '$lib/server/rate-limit';
+import {
+	LLM_RATE_LIMIT,
+	LLM_RATE_LIMIT_MESSAGE
+} from '$lib/server/request-guards';
 import { fail } from '@sveltejs/kit';
+
+// Four LLM batches at most, so one press fits in a single request.
+const MAX_CLASSIFY_ROWS = 100;
 
 function readReviewClassification(formData: FormData) {
 	const categoryId = String(formData.get('category_id') ?? '') || null;
@@ -23,6 +32,23 @@ function readReviewClassification(formData: FormData) {
 			? String(formData.get('subcategory_id') ?? '') || null
 			: null,
 		ownerProfileId: String(formData.get('owner_profile_id') ?? '') || null
+	};
+}
+
+function classifyOutcome(
+	results: Awaited<ReturnType<typeof classifyTransactions>>
+) {
+	const failed = results.filter((row) => row.failed).length;
+	if (results.length > 0 && failed === results.length)
+		return fail(502, {
+			success: false,
+			message:
+				'A IA não respondeu. Verifique a chave do provedor ou tente mais tarde.'
+		});
+	const settled = results.filter((row) => !row.needs_review).length;
+	return {
+		success: true,
+		message: `${settled} de ${results.length} transações classificadas; o restante continua para revisão.`
 	};
 }
 
@@ -106,7 +132,63 @@ export const load: PageServerLoad = async ({
 };
 
 export const actions: Actions = {
-	default: async ({ request, locals: { supabase, safeGetSession } }) => {
+	// Runs the automatic classification again over what still has no category:
+	// an import whose LLM call failed cannot be repeated, its rows already exist.
+	classify: async ({ locals: { supabase, safeGetSession } }) => {
+		const { user } = await safeGetSession();
+		if (!user) return fail(401, { success: false, message: 'Não autenticado' });
+
+		const householdId = await getUserHouseholdId(supabase, user.id);
+		if (!householdId)
+			return fail(400, { success: false, message: 'Sem grupo' });
+
+		// Rows someone categorized or marked (transfer, redemption) keep that
+		// work. Least recently touched first, so rows the AI could not place do
+		// not hold back the others on the next press.
+		const { data: pending, error } = await filterByReadableAccess(
+			supabase
+				.from('transactions')
+				.select(`id, ${READABLE_ACCESS_EMBED}`)
+				.eq('household_id', householdId),
+			user.id,
+			{ canEdit: true }
+		)
+			.eq('review_status', 'needs_review')
+			.eq('is_transfer', false)
+			.is('category_id', null)
+			.is('financial_treatment_override', null)
+			.order('updated_at', { ascending: true })
+			.limit(MAX_CLASSIFY_ROWS);
+		if (error)
+			return fail(500, {
+				success: false,
+				message: logInternalError('app/review/classify', error)
+			});
+		if (!pending?.length)
+			return { success: true, message: 'Nada pendente para classificar.' };
+
+		if (
+			!(await checkPersistentRateLimit(supabaseAdmin, user.id, LLM_RATE_LIMIT))
+		)
+			return fail(429, { success: false, message: LLM_RATE_LIMIT_MESSAGE });
+
+		try {
+			const results = await classifyTransactions(
+				supabase,
+				householdId,
+				pending.map((row) => row.id),
+				user.id
+			);
+			return classifyOutcome(results);
+		} catch (cause) {
+			return fail(500, {
+				success: false,
+				message: logInternalError('app/review/classify', cause)
+			});
+		}
+	},
+
+	confirm: async ({ request, locals: { supabase, safeGetSession } }) => {
 		const { user } = await safeGetSession();
 		if (!user) return fail(401, { success: false, message: 'Não autenticado' });
 

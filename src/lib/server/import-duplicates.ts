@@ -121,7 +121,10 @@ export function findPossibleDuplicates(
 }
 
 export interface ImportPlan<T extends ImportCandidateRow> {
-	/** Keys already stored: rows with these are exact repeats and are skipped. */
+	/**
+	 * Keys already stored for this account: rows with these are exact repeats
+	 * and are skipped. The same purchase in another account is another purchase.
+	 */
 	keys: Set<string>;
 	exactDuplicates: number;
 	/** Rows to write, each tagged with the transaction it may repeat. */
@@ -136,6 +139,7 @@ export function planImport<T extends ImportCandidateRow>(
 ): ImportPlan<T> {
 	const keys = new Set(
 		existing
+			.filter((tx) => sameAccount(tx, target))
 			.map((tx) => tx.import_dedup_key)
 			.filter((key): key is string => !!key)
 	);

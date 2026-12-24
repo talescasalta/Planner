@@ -2,6 +2,7 @@
 	import { fromAction } from 'svelte/attachments';
 	import { dateShort, money } from '$lib/format';
 	import { enhance } from '$app/forms';
+	import Button from '$lib/components/ui/Button.svelte';
 	import TextButton from '$lib/components/ui/TextButton.svelte';
 	import { SubmitState } from '$lib/submit-state.svelte';
 	import type { Transaction, Category, FinancialProfile } from '$lib/types/app';
@@ -24,6 +25,29 @@
 	let parentCategories = $derived(categories.filter((c) => !c.parent_id));
 	let selectedCategories = $state<Record<string, string>>({});
 	let selectedSubcategories = $state<Record<string, string>>({});
+
+	// The same rows the `classify` action picks.
+	let unclassified = $derived(
+		transactions.filter(
+			(tx) =>
+				!tx.category_id && !tx.is_transfer && !tx.financial_treatment_override
+		).length
+	);
+
+	const classifySubmit = submits.enhance({
+		key: 'classify',
+		submit:
+			() =>
+			async ({ update }) => {
+				await update();
+				// Show the new suggestions, keeping what was picked meanwhile.
+				for (const tx of transactions) {
+					if (selectedCategories[tx.id]) continue;
+					selectedCategories[tx.id] = tx.category_id ?? '';
+					selectedSubcategories[tx.id] = tx.subcategory_id ?? '';
+				}
+			}
+	});
 
 	$effect(() => {
 		for (const tx of transactions) {
@@ -52,7 +76,31 @@
 </script>
 
 <div class="max-w-4xl mx-auto space-y-6">
-	<h2 class="text-xl font-semibold text-gray-900">Fila de Revisão</h2>
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<h2 class="text-xl font-semibold text-gray-900">Fila de Revisão</h2>
+		{#if unclassified > 0}
+			<form
+				method="POST"
+				action="?/classify"
+				{@attach fromAction(enhance, () => classifySubmit)}
+			>
+				<Button
+					type="submit"
+					loading={submits.isPending('classify')}
+					loadingLabel="Classificando...">Classificar com IA</Button
+				>
+			</form>
+		{/if}
+	</div>
+
+	{#if form?.message}
+		<p
+			class="text-sm {form.success ? 'text-income' : 'text-red-600'}"
+			role="status"
+		>
+			{form.message}
+		</p>
+	{/if}
 
 	{#if transactions.length === 0}
 		<p class="text-gray-600">Nenhuma transação pendente de revisão.</p>
@@ -61,6 +109,7 @@
 			{#each transactions as tx (tx.id)}
 				<form
 					method="POST"
+					action="?/confirm"
 					{@attach fromAction(enhance, () => submits.enhance({ key: tx.id }))}
 					aria-busy={submits.isPending(tx.id)}
 					class="bg-surface p-4 rounded-lg shadow space-y-3"
@@ -160,10 +209,7 @@
 		</div>
 	{/if}
 
-	{#if form?.success}
+	{#if form?.success && !form.message}
 		<p class="text-sm text-income">Revisão salva.</p>
-	{/if}
-	{#if form && !form.success}
-		<p class="text-sm text-red-600">{form.message}</p>
 	{/if}
 </div>

@@ -199,7 +199,8 @@ function realizedGain(
 	const sales = h.sales.filter(
 		(s) => s.date > window.start && s.date <= window.end
 	);
-	if (!sales.length || sales.some((s) => s.costBasis <= 0)) return null;
+	if (!sales.length || sales.some((s) => s.missingCost || s.costBasis <= 0))
+		return null;
 	if (
 		Math.abs(sales.reduce((n, s) => n + s.saleValue, 0) - withdrawals) > 0.005
 	)

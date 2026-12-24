@@ -307,6 +307,54 @@ describe('PDF statement import', () => {
 	});
 });
 
+describe('pasted text', () => {
+	const preview = (text: string) => {
+		const formData = new FormData();
+		formData.set('reference_month', '2026-08');
+		formData.set('account_name', 'Itaú conta');
+		formData.set('source_type', 'bank_account');
+		formData.set('pasted_text', text);
+		return actions.preview({
+			request: { formData: async () => formData },
+			locals: previewLocals
+		} as never) as never as Promise<Record<string, unknown>>;
+	};
+
+	it('hands a long CSV over whole', async () => {
+		const csv =
+			'date,title,amount\n' +
+			'2026-08-01,Compra de teste com nome longo,10\n'.repeat(700);
+
+		await preview(csv);
+
+		const buffer = vi.mocked(resolveImportMapping).mock.calls[0][0];
+		expect(buffer.toString('utf-8')).toHaveLength(csv.trim().length);
+	});
+
+	it('reads long free text up to the statement limit and says so', async () => {
+		vi.mocked(detectMapping).mockReturnValue(null as never);
+		vi.mocked(extractRowsFromText).mockResolvedValue({
+			rows: [
+				{
+					date: '2026-08-12',
+					description: 'PIX',
+					clean_description: 'PIX',
+					amount: -1,
+					currency: 'BRL'
+				}
+			],
+			confidence: 0.9
+		} as never);
+
+		const result = await preview('x'.repeat(130_000));
+
+		expect(vi.mocked(extractRowsFromText).mock.calls[0][0]).toHaveLength(
+			120_000
+		);
+		expect(result.mapping_notes).toContain('muito longo');
+	});
+});
+
 describe('import confirm guards', () => {
 	function confirmEvent(referenceMonth: string) {
 		const formData = new FormData();
@@ -326,6 +374,23 @@ describe('import confirm guards', () => {
 
 		expect(result).toMatchObject({ status: 400 });
 		expect(mockedAdminFrom).not.toHaveBeenCalled();
+	});
+
+	it('refuses an oversized paste with its reason instead of crashing', async () => {
+		const formData = new FormData();
+		formData.set('reference_month', '2026-07');
+		formData.set('account_name', 'Itaú conta');
+		formData.set('pasted_text', 'x'.repeat(20_000_000));
+
+		const result = await actions.confirm({
+			request: { formData: async () => formData },
+			locals: previewLocals
+		} as never);
+
+		expect(result).toMatchObject({
+			status: 400,
+			message: expect.stringContaining('grande demais')
+		});
 	});
 
 	it('spends the shared LLM budget, since confirming classifies the rows', async () => {
@@ -504,12 +569,30 @@ describe('import confirmation', () => {
 		mockPersistedImport([]);
 
 		await confirmImport(
-			new QueryMock({ data: [{ import_dedup_key: 'dedup-a' }], error: null })
+			new QueryMock({
+				data: [
+					{
+						import_dedup_key: 'dedup-a',
+						source_name: 'Itaú conta',
+						source_type: 'bank_account'
+					}
+				],
+				error: null
+			})
 		);
 
 		expect(persistedRows()).toEqual([]);
 		expect(mockedAdminFrom).not.toHaveBeenCalled();
 		expect(classifyTransactions).not.toHaveBeenCalled();
+	});
+
+	it('tells the user when the database already had a row they cannot see', async () => {
+		mockPersistedImport([]);
+
+		expect(await confirmImport()).toMatchObject({
+			success: true,
+			message: expect.stringContaining('1 transação(ões) já existiam')
+		});
 	});
 
 	it('preserves the parsed import when classification fails, so saved rows remain recoverable', async () => {
@@ -521,7 +604,7 @@ describe('import confirmation', () => {
 		expect(await confirmImport()).toMatchObject({
 			status: 500,
 			message:
-				'As transações foram importadas, mas a classificação automática falhou. Tente classificar novamente.'
+				'As transações foram importadas, mas a classificação automática falhou. Abra Revisar e use "Classificar com IA".'
 		});
 		expect(mockedAdminRpc).toHaveBeenCalledOnce();
 		expect(mockedAdminFrom).not.toHaveBeenCalled();

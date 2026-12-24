@@ -13,6 +13,8 @@ import {
 	updateRuleActiveForHousehold
 } from '$lib/server/rules';
 import { learnFromTransactionAdjustment } from '$lib/server/learning';
+import { classifyTransactions } from '$lib/server/classifier';
+import { checkPersistentRateLimit } from '$lib/server/rate-limit';
 
 vi.mock('@sveltejs/kit', () => ({
 	fail: (status: number, data: Record<string, unknown>) => ({ status, ...data })
@@ -23,6 +25,8 @@ vi.mock('$lib/server/household', () => ({
 	attachPayerProfiles: vi.fn()
 }));
 vi.mock('$lib/server/access', () => ({
+	READABLE_ACCESS_EMBED: 'transaction_access!inner(user_id)',
+	filterByReadableAccess: vi.fn((query) => query),
 	canEditTransaction: vi.fn(),
 	updateTransactionForHousehold: vi.fn(),
 	validateTransactionRelations: vi.fn()
@@ -30,6 +34,10 @@ vi.mock('$lib/server/access', () => ({
 vi.mock('$lib/server/rules', () => ({
 	deleteRuleForHousehold: vi.fn(),
 	updateRuleActiveForHousehold: vi.fn()
+}));
+vi.mock('$lib/server/classifier', () => ({ classifyTransactions: vi.fn() }));
+vi.mock('$lib/server/rate-limit', () => ({
+	checkPersistentRateLimit: vi.fn()
 }));
 vi.mock('$lib/server/learning', () => ({
 	learnFromTransactionAdjustment: vi.fn()
@@ -49,6 +57,25 @@ class QueryMock {
 	insert(...args: unknown[]) {
 		this.calls.push({ method: 'insert', args });
 		return this;
+	}
+	#record(method: string, args: unknown[]) {
+		this.calls.push({ method, args });
+		return this;
+	}
+	select(...args: unknown[]) {
+		return this.#record('select', args);
+	}
+	eq(...args: unknown[]) {
+		return this.#record('eq', args);
+	}
+	is(...args: unknown[]) {
+		return this.#record('is', args);
+	}
+	order(...args: unknown[]) {
+		return this.#record('order', args);
+	}
+	limit(...args: unknown[]) {
+		return this.#record('limit', args);
 	}
 	then(resolve: (value: QueryResult) => unknown) {
 		return Promise.resolve(resolve(this.result));
@@ -184,7 +211,7 @@ describe('review action', () => {
 	it('rejects users without edit access before validation or persistence', async () => {
 		vi.mocked(canEditTransaction).mockResolvedValue(false);
 
-		const result = await reviewActions.default(event(requestWith(fields)));
+		const result = await reviewActions.confirm(event(requestWith(fields)));
 
 		expect(result).toMatchObject({ status: 403 });
 		expect(validateTransactionRelations).not.toHaveBeenCalled();
@@ -196,7 +223,7 @@ describe('review action', () => {
 			'Perfil financeiro inválido para este grupo'
 		);
 
-		const result = await reviewActions.default(event(requestWith(fields)));
+		const result = await reviewActions.confirm(event(requestWith(fields)));
 
 		expect(result).toMatchObject({
 			status: 400,
@@ -210,7 +237,7 @@ describe('review action', () => {
 			error: { message: 'update failed' }
 		} as never);
 
-		const result = await reviewActions.default(event(requestWith(fields)));
+		const result = await reviewActions.confirm(event(requestWith(fields)));
 
 		expect(result).toMatchObject({
 			status: 500,
@@ -221,7 +248,7 @@ describe('review action', () => {
 
 	it('learns only after a successful household-scoped update', async () => {
 		await expect(
-			reviewActions.default(event(requestWith(fields)))
+			reviewActions.confirm(event(requestWith(fields)))
 		).resolves.toMatchObject({ success: true });
 
 		expect(updateTransactionForHousehold).toHaveBeenCalledWith(
@@ -238,5 +265,71 @@ describe('review action', () => {
 				transactionId: 'tx-a'
 			})
 		);
+	});
+});
+
+describe('review classify action', () => {
+	const run = (query: QueryMock) =>
+		reviewActions.classify(event(requestWith({}), { from: () => query }));
+
+	beforeEach(() => {
+		vi.mocked(classifyTransactions).mockReset();
+		vi.mocked(checkPersistentRateLimit).mockReset().mockResolvedValue(true);
+	});
+
+	it('retries only untouched rows and reports what is left', async () => {
+		const query = new QueryMock({
+			data: [{ id: 'tx-a' }, { id: 'tx-b' }],
+			error: null
+		});
+		vi.mocked(classifyTransactions).mockResolvedValue([
+			{ id: 'tx-a', method: 'llm', needs_review: false },
+			{ id: 'tx-b', method: 'llm', needs_review: true }
+		]);
+
+		expect(await run(query)).toMatchObject({
+			success: true,
+			message: expect.stringContaining('1 de 2')
+		});
+		expect(classifyTransactions).toHaveBeenCalledWith(
+			expect.anything(),
+			'household-a',
+			['tx-a', 'tx-b'],
+			'user-a'
+		);
+		// Categories set by hand and transfer suggestions must survive.
+		expect(query.calls).toEqual(
+			expect.arrayContaining([
+				{ method: 'eq', args: ['household_id', 'household-a'] },
+				{ method: 'eq', args: ['review_status', 'needs_review'] },
+				{ method: 'eq', args: ['is_transfer', false] },
+				{ method: 'is', args: ['category_id', null] },
+				{ method: 'is', args: ['financial_treatment_override', null] }
+			])
+		);
+	});
+
+	it('spends the shared LLM budget and stops when it is over', async () => {
+		vi.mocked(checkPersistentRateLimit).mockResolvedValue(false);
+		expect(
+			await run(new QueryMock({ data: [{ id: 'tx-a' }], error: null }))
+		).toMatchObject({ status: 429 });
+		expect(classifyTransactions).not.toHaveBeenCalled();
+	});
+
+	it('does not spend budget with nothing pending', async () => {
+		expect(await run(new QueryMock({ data: [], error: null }))).toMatchObject({
+			success: true
+		});
+		expect(checkPersistentRateLimit).not.toHaveBeenCalled();
+	});
+
+	it('says the AI did not answer when every row failed', async () => {
+		vi.mocked(classifyTransactions).mockResolvedValue([
+			{ id: 'tx-a', method: 'llm', needs_review: true, failed: true }
+		]);
+		expect(
+			await run(new QueryMock({ data: [{ id: 'tx-a' }], error: null }))
+		).toMatchObject({ status: 502, success: false });
 	});
 });

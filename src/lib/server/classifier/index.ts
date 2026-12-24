@@ -25,6 +25,7 @@ type TxRow = {
 	date: string;
 	household_id: string;
 	source_type?: string | null;
+	owner_profile_id?: string | null;
 };
 
 type TxUpdate = Database['public']['Tables']['transactions']['Update'];
@@ -132,7 +133,7 @@ async function readPendingTransactions(
 	const { data: transactions, error: readError } = await supabase
 		.from('transactions')
 		.select(
-			'id, description, clean_description, merchant, amount, date, household_id, source_type'
+			'id, description, clean_description, merchant, amount, date, household_id, source_type, owner_profile_id'
 		)
 		.in('id', transactionIds)
 		.eq('household_id', householdId)
@@ -239,7 +240,21 @@ export async function classifyTransactions(
 		}
 	}
 
-	await runUpdates(householdId, updates);
+	// The batch RPC writes every column. Neither the LLM nor a rule without an
+	// owner has a say in who the expense belongs to, so what is there stays.
+	const ownerById = new Map(
+		transactions.map((tx) => [tx.id, tx.owner_profile_id ?? null])
+	);
+	await runUpdates(
+		householdId,
+		updates.map(({ id, patch }) => ({
+			id,
+			patch: {
+				...patch,
+				owner_profile_id: patch.owner_profile_id ?? ownerById.get(id) ?? null
+			}
+		}))
+	);
 	await applyTreatmentOverrides(householdId, b3Matches);
 	return results;
 }
