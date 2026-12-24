@@ -27,6 +27,17 @@
 	--color-text-muted: var(--color-gray-500);
 }
 
+/* Chart series, in this order: neighbors stay apart for color-blind readers in
+   both themes. Static because charts read them from inline styles. */
+@theme static {
+	--color-chart-1: #257de0;
+	--color-chart-2: #f47230;
+	--color-chart-3: #00b894;
+	--color-chart-4: #f2a600;
+	--color-chart-5: #ee7fac;
+	--color-chart-other: #8a8f98;
+}
+
 .tabular-nums {
 	font-variant-numeric: tabular-nums;
 }
@@ -82,7 +93,7 @@ body {
 		--color-red-600: var(--color-red-400);
 		--color-red-700: var(--color-red-400);
 		--color-red-800: var(--color-red-300);
-		--color-red-900: var(--color-red-200);
+		--color-red-900: var(--color-red-300);
 		--color-rose-50: color-mix(
 			in oklab,
 			var(--color-rose-500) 14%,
@@ -101,7 +112,7 @@ body {
 		--color-rose-600: var(--color-rose-400);
 		--color-rose-700: var(--color-rose-400);
 		--color-rose-800: var(--color-rose-300);
-		--color-rose-900: var(--color-rose-200);
+		--color-rose-900: var(--color-rose-300);
 		--color-emerald-50: color-mix(
 			in oklab,
 			var(--color-emerald-500) 14%,
@@ -120,7 +131,7 @@ body {
 		--color-emerald-600: var(--color-emerald-400);
 		--color-emerald-700: var(--color-emerald-400);
 		--color-emerald-800: var(--color-emerald-300);
-		--color-emerald-900: var(--color-emerald-200);
+		--color-emerald-900: var(--color-emerald-300);
 		--color-amber-50: color-mix(
 			in oklab,
 			var(--color-amber-500) 14%,
@@ -139,7 +150,7 @@ body {
 		--color-amber-600: var(--color-amber-400);
 		--color-amber-700: var(--color-amber-400);
 		--color-amber-800: var(--color-amber-300);
-		--color-amber-900: var(--color-amber-200);
+		--color-amber-900: var(--color-amber-300);
 		--color-indigo-50: color-mix(
 			in oklab,
 			var(--color-indigo-500) 14%,
@@ -158,7 +169,7 @@ body {
 		--color-indigo-600: var(--color-indigo-400);
 		--color-indigo-700: var(--color-indigo-400);
 		--color-indigo-800: var(--color-indigo-300);
-		--color-indigo-900: var(--color-indigo-200);
+		--color-indigo-900: var(--color-indigo-300);
 		--color-blue-50: color-mix(
 			in oklab,
 			var(--color-blue-500) 14%,
@@ -177,7 +188,7 @@ body {
 		--color-blue-600: var(--color-blue-400);
 		--color-blue-700: var(--color-blue-400);
 		--color-blue-800: var(--color-blue-300);
-		--color-blue-900: var(--color-blue-200);
+		--color-blue-900: var(--color-blue-300);
 		--color-violet-50: color-mix(
 			in oklab,
 			var(--color-violet-500) 14%,
@@ -196,14 +207,14 @@ body {
 		--color-violet-600: var(--color-violet-400);
 		--color-violet-700: var(--color-violet-400);
 		--color-violet-800: var(--color-violet-300);
-		--color-violet-900: var(--color-violet-200);
+		--color-violet-900: var(--color-violet-300);
 		--color-sky-50: color-mix(in oklab, var(--color-sky-500) 14%, transparent);
 		--color-sky-100: color-mix(in oklab, var(--color-sky-500) 24%, transparent);
 		--color-sky-200: color-mix(in oklab, var(--color-sky-500) 34%, transparent);
 		--color-sky-600: var(--color-sky-400);
 		--color-sky-700: var(--color-sky-400);
 		--color-sky-800: var(--color-sky-300);
-		--color-sky-900: var(--color-sky-200);
+		--color-sky-900: var(--color-sky-300);
 		--color-yellow-50: color-mix(
 			in oklab,
 			var(--color-yellow-500) 14%,
@@ -222,7 +233,7 @@ body {
 		--color-yellow-600: var(--color-yellow-400);
 		--color-yellow-700: var(--color-yellow-400);
 		--color-yellow-800: var(--color-yellow-300);
-		--color-yellow-900: var(--color-yellow-200);
+		--color-yellow-900: var(--color-yellow-300);
 		--color-pink-50: color-mix(
 			in oklab,
 			var(--color-pink-500) 14%,
@@ -241,7 +252,7 @@ body {
 		--color-pink-600: var(--color-pink-400);
 		--color-pink-700: var(--color-pink-400);
 		--color-pink-800: var(--color-pink-300);
-		--color-pink-900: var(--color-pink-200);
+		--color-pink-900: var(--color-pink-300);
 		--color-green-50: color-mix(
 			in oklab,
 			var(--color-green-500) 14%,
@@ -258,7 +269,13 @@ body {
 			transparent
 		);
 		--color-green-800: var(--color-green-300);
-		--color-green-900: var(--color-green-200);
+		--color-green-900: var(--color-green-300);
+
+		--color-chart-1: #338ced;
+		--color-chart-2: #e76624;
+		--color-chart-3: #00a888;
+		--color-chart-4: #d28e05;
+		--color-chart-5: #e24d8b;
 
 		--color-primary: var(--color-indigo-500);
 		--color-primary-hover: var(--color-indigo-400);

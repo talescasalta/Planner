@@ -250,19 +250,42 @@ function categoryTotalsForMonths(
 	return { totals, names };
 }
 
-export function buildAboveNormal(
+// Average of the months before the selected one, per category. Null until there
+// are two of them: a single month says nothing about what is usual.
+function categoryBaseline(
 	byMonth: ReturnType<typeof buildCategoryMonthTotals>,
 	selectedMonth: string
 ) {
-	if (!selectedMonth) return [];
+	if (!selectedMonth) return null;
 	const previousMonths = Array.from(byMonth.keys())
 		.filter((m) => m < selectedMonth)
 		.sort()
 		.slice(-ABOVE_NORMAL_BASELINE_MONTHS);
-	if (previousMonths.length < 2) return [];
+	if (previousMonths.length < 2) return null;
+	const { totals, names } = categoryTotalsForMonths(byMonth, previousMonths);
+	const averages = new Map(
+		Array.from(totals, ([id, total]) => [id, total / previousMonths.length])
+	);
+	return { averages, names };
+}
+
+export function buildCategoryBaselines(
+	byMonth: ReturnType<typeof buildCategoryMonthTotals>,
+	selectedMonth: string
+): Record<string, number> {
+	return Object.fromEntries(
+		categoryBaseline(byMonth, selectedMonth)?.averages ?? []
+	);
+}
+
+export function buildAboveNormal(
+	byMonth: ReturnType<typeof buildCategoryMonthTotals>,
+	selectedMonth: string
+) {
+	const baseline = categoryBaseline(byMonth, selectedMonth);
+	if (!baseline) return [];
 
 	const current = categoryTotalsForMonths(byMonth, [selectedMonth]);
-	const baseline = categoryTotalsForMonths(byMonth, previousMonths);
 	const names = new Map([...baseline.names, ...current.names]);
 
 	const out: Array<{
@@ -275,11 +298,10 @@ export function buildAboveNormal(
 	}> = [];
 	for (const id of new Set([
 		...current.totals.keys(),
-		...baseline.totals.keys()
+		...baseline.averages.keys()
 	])) {
 		const currentTotal = current.totals.get(id) ?? 0;
-		const baselineTotal =
-			(baseline.totals.get(id) ?? 0) / previousMonths.length;
+		const baselineTotal = baseline.averages.get(id) ?? 0;
 		const delta = currentTotal - baselineTotal;
 		if (Math.abs(delta) < ABOVE_NORMAL_MIN_DELTA) continue;
 		out.push({

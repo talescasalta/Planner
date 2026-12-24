@@ -1,6 +1,6 @@
 // Asset classes as the UI names and colors them. Lives outside $lib/server so
 // pages, charts and server loads share one vocabulary — a class is the same
-// color in the treemap, the tables and the detail panel.
+// color in the allocation bars, the tables and the detail panel.
 
 export type AssetClass =
 	| 'etf'

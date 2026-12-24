@@ -15,12 +15,13 @@
 	import DashboardPage from '../../app/+page.svelte';
 	import WealthEvolution from '$lib/components/charts/WealthEvolution.svelte';
 	import { wealthFixture } from './wealth-fixture';
-	import AppliedVsGrossChart from '$lib/components/charts/AppliedVsGrossChart.svelte';
+	import InvestmentsPage from '../../app/investments/+page.svelte';
+	import ReturnsPage from '../../app/investments/returns/+page.svelte';
+	import { investmentsData, returnsData } from './investments-fixture';
 	import ImportsPage from '../../app/imports/+page.svelte';
 	import NewTransactionPage from '../../app/transactions/new/+page.svelte';
 	import TransactionsPage from '../../app/transactions/+page.svelte';
 	import {
-		appliedVsGrossData,
 		dashboardData,
 		dashboardEmptyData,
 		dashboardNewData
@@ -47,6 +48,8 @@
 		'ui',
 		'dashboard',
 		'wealth',
+		'investments',
+		'returns',
 		'dashboard-empty',
 		'dashboard-new',
 		'empty-states',
@@ -113,10 +116,10 @@
 			labels={{ TEST11: { label: 'Fundo exemplo' } }}
 			history={wealthFixture}
 		/>
-	{:else if view === 'chart'}
-		<div class="rounded-lg bg-surface p-4 shadow">
-			<AppliedVsGrossChart data={appliedVsGrossData} />
-		</div>
+	{:else if view === 'investments'}
+		<InvestmentsPage data={investmentsData} form={null} />
+	{:else if view === 'returns'}
+		<ReturnsPage data={returnsData} />
 	{:else if view === 'new-transaction'}
 		<NewTransactionPage data={newTransactionData} />
 	{:else if view === 'imports'}

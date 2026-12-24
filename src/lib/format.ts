@@ -51,18 +51,38 @@ export function brlCompact(value: number): string {
 		: brlCompactFormat.format(value);
 }
 
+// "R$ 12 mil" for chart axes. The currency stays on it so privacy mode, which
+// looks for amounts by their symbol, blurs the axis too.
+const brlAxisFormat = new Intl.NumberFormat('pt-BR', {
+	style: 'currency',
+	currency: 'BRL',
+	notation: 'compact',
+	minimumFractionDigits: 0,
+	maximumFractionDigits: 1
+});
+export function brlAxis(value: number): string {
+	return brlAxisFormat.format(value);
+}
+
+function decimal(value: number, digits: number): string {
+	return value.toLocaleString('pt-BR', {
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits
+	});
+}
+
 export function pct(rate: number | null, digits = 2): string {
-	return rate === null ? '—' : `${(rate * 100).toFixed(digits)}%`;
+	return rate === null ? '—' : `${decimal(rate * 100, digits)}%`;
 }
 
 export function signedPct(rate: number | null, digits = 2): string {
 	if (rate === null) return '—';
 	const sign = rate > 0 ? '+' : '';
-	return `${sign}${(rate * 100).toFixed(digits)}%`;
+	return `${sign}${decimal(rate * 100, digits)}%`;
 }
 
 export function percentOfCdi(value: number | null, digits = 0): string {
-	return value === null ? '—' : `${value.toFixed(digits)}% do CDI`;
+	return value === null ? '—' : `${decimal(value, digits)}% do CDI`;
 }
 
 // "Agosto de 2026" from "2026-08".

@@ -2,7 +2,16 @@ import type { PageData } from '../../app/$types';
 
 // Invented figures for the dashboard view; only the fields the screen reads
 // without a fallback are filled in.
-const months = ['2026-07', '2026-08', '2026-09'];
+const months = [
+	'2026-04',
+	'2026-05',
+	'2026-06',
+	'2026-07',
+	'2026-08',
+	'2026-09'
+];
+// Spending per month; June overspends so the losing side can be checked too.
+const spending = [3900, 4350, 6900, 4100, 4300, 4820.5];
 
 const summary = {
 	count: 42,
@@ -81,22 +90,34 @@ export const dashboardData = {
 	categories: [],
 	monthlyTrend: months.map((month, index) => ({
 		month,
-		expenses: 4000 + index * 200,
+		expenses: spending[index],
 		credits: 6200,
-		balance: 2200 - index * 200
+		balance: 6200 - spending[index]
 	})),
 	categoryTrend: {
 		months,
 		series: [
 			{ id: 'c1', name: 'Alimentação' },
-			{ id: 'c2', name: 'Moradia' }
+			{ id: 'c2', name: 'Moradia' },
+			{ id: 'c3', name: 'Transporte' },
+			{ id: 'c4', name: 'Lazer' },
+			{ id: 'c5', name: 'Saúde' },
+			{ id: '__others__', name: 'Outras' }
 		],
 		points: months.map((month, index) => ({
 			month,
-			total: 3000 + index * 100,
-			values: { c1: 1500 + index * 100, c2: 1500 }
+			total: spending[index],
+			values: {
+				c1: spending[index] - 3000 + 30 * index,
+				c2: 1600,
+				c3: 640 - 30 * index,
+				c4: 400,
+				c5: 250,
+				__others__: 110
+			}
 		}))
 	},
+	categoryBaselines: { c1: 1400, c2: 1600, c3: 690, c4: 520, c5: 230 },
 	aboveNormal: [
 		{
 			id: 'c1',
@@ -110,8 +131,8 @@ export const dashboardData = {
 	savingsHistory: months.map((month, index) => ({
 		month,
 		credits: 6200,
-		expenses: 4000 + index * 200,
-		rate: (2200 - index * 200) / 6200
+		expenses: spending[index],
+		rate: (6200 - spending[index]) / 6200
 	})),
 	fixedVsVariable: {
 		fixedTotal: 2100,
@@ -176,6 +197,7 @@ export const dashboardEmptyData = {
 		newCapital: 0
 	},
 	categoryTrend: { months: ['2026-09'], series: [], points: [] },
+	categoryBaselines: {},
 	savingsHistory: [],
 	fixedVsVariable: { fixedTotal: 0, variableTotal: 0, topFixed: [] },
 	installmentForecast: { months: [], totalCommitted: 0 },
@@ -200,22 +222,3 @@ export const dashboardNewData = {
 		membersWithIncome: 0
 	}
 } as unknown as PageData;
-
-export const appliedVsGrossData = [
-	'2026-01',
-	'2026-02',
-	'2026-03',
-	'2026-04',
-	'2026-05',
-	'2026-06',
-	'2026-07',
-	'2026-08',
-	'2026-09',
-	'2026-10',
-	'2026-11',
-	'2026-12'
-].map((month, index) => ({
-	month,
-	applied: 10000 + index * 1500,
-	gross: 10000 + index * 1500 + index * index * 40
-}));
