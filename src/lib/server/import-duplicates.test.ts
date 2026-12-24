@@ -193,6 +193,38 @@ describe('planImport', () => {
 	});
 });
 
+describe('planImport across accounts', () => {
+	const key = '2026-06-15|UBER|-20.00|BRL';
+	const uber = row({ dedup_key: key, amount: -20 });
+
+	it('keeps the same purchase made in another account', () => {
+		const plan = planImport(
+			[uber],
+			[
+				existing({
+					id: 'e1',
+					amount: -20,
+					source_name: 'Nubank conta',
+					import_dedup_key: key
+				})
+			],
+			target
+		);
+		expect(plan.exactDuplicates).toBe(0);
+		expect(plan.toInsert).toHaveLength(1);
+	});
+
+	it('still recognizes a re-import over rows stored before accounts existed', () => {
+		const plan = planImport(
+			[uber],
+			[existing({ id: 'e1', source_name: null, import_dedup_key: key })],
+			target
+		);
+		expect(plan.exactDuplicates).toBe(1);
+		expect(plan.toInsert).toHaveLength(0);
+	});
+});
+
 describe('isIsoDate', () => {
 	it('accepts real dates only', () => {
 		expect(isIsoDate('2026-09-03')).toBe(true);

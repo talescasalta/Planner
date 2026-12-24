@@ -135,6 +135,107 @@ describe('computeCostBasis', () => {
 	});
 });
 
+describe('sales without a known cost', () => {
+	const sale = (partial: Partial<EventRow> = {}) =>
+		event({
+			event_date: '2026-02-10',
+			direction: 'debit',
+			event_type: 'Venda',
+			quantity: 100,
+			total_value: 10100,
+			...partial
+		});
+	const transfer = (partial: Partial<EventRow> = {}) =>
+		event({
+			event_date: '2026-02-01',
+			event_type: 'Transferência',
+			quantity: 100,
+			source: 'b3_movimentacao',
+			...partial
+		});
+
+	it('reports the sale apart instead of taxing its whole value', () => {
+		const report = computeTaxReport([asset()], [sale()]);
+		expect(report.months[0].buckets.fii).toMatchObject({
+			grossSales: 10100,
+			gain: 0,
+			tax: 0,
+			salesWithoutCost: 1
+		});
+		expect(report.months[0].darfAmount).toBe(0);
+		expect(report.salesWithoutCost).toHaveLength(1);
+	});
+
+	it('flags a sale larger than the known position', () => {
+		const report = computeTaxReport(
+			[asset()],
+			[event({ quantity: 40, total_value: 4000 }), sale()]
+		);
+		expect(report.salesWithoutCost).toHaveLength(1);
+		expect(report.months[0].taxDue).toBe(0);
+	});
+
+	it('still counts it towards the R$ 20 mil limit of ações', () => {
+		const report = computeTaxReport(
+			[
+				asset({ tax_bucket: 'acoes' }),
+				asset({ id: 'a2', tax_bucket: 'acoes' })
+			],
+			[
+				sale({ total_value: 15000 }),
+				event({ asset_id: 'a2', quantity: 100, total_value: 9000 }),
+				sale({ asset_id: 'a2', total_value: 10000 })
+			]
+		);
+		expect(report.months[0].buckets.acoes).toMatchObject({
+			exempt: false,
+			gain: 1000,
+			tax: 150
+		});
+	});
+
+	it('flags units a broker transfer brought in, until the cost is informed', () => {
+		const events = [transfer(), sale()];
+		expect(computeTaxReport([asset()], events).salesWithoutCost).toHaveLength(
+			1
+		);
+		const informed = computeTaxReport(
+			[asset({ override_quantity: 100, override_total_cost: 10000 })],
+			events
+		);
+		expect(informed.salesWithoutCost).toHaveLength(0);
+		expect(informed.months[0].buckets.fii!.gain).toBeCloseTo(100);
+	});
+
+	it('keeps the cost through a transfer between own brokers', () => {
+		const { cost, sales } = computeCostBasis(asset(), [
+			event({ quantity: 100, total_value: 10000 }),
+			transfer(),
+			transfer({ direction: 'debit' }),
+			sale({ quantity: 50, total_value: 5050 })
+		]);
+		expect(sales[0]).toMatchObject({ missingCost: false, costBasis: 5000 });
+		expect(cost).toMatchObject({ quantity: 50, averageCost: 100 });
+	});
+
+	it('gives the same result whatever the order of a same-day buy and sale', () => {
+		const buy = event({
+			event_date: '2026-02-10',
+			quantity: 100,
+			total_value: 10000
+		});
+		for (const events of [
+			[buy, sale()],
+			[sale(), buy]
+		]) {
+			const report = computeTaxReport([asset()], events);
+			expect(report.months[0].taxDue).toBeCloseTo(20);
+			expect(report.costs[0].quantity).toBe(0);
+			expect(report.salesWithoutCost).toHaveLength(0);
+		}
+	});
+});
+
 describe('computeTaxReport', () => {
 	it('preserves stock losses through an exempt month before offsetting taxable gains', () => {
 		const sell = (date: string, quantity: number, value: number) =>

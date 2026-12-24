@@ -15,6 +15,10 @@
 // taken from negociação rows when a month has them for the asset (real trade
 // date and price); otherwise from movimentação settlement rows — never both,
 // or the same trade would count twice.
+//
+// A sale whose cost is unknown (bought before the available history, or moved
+// between brokers with no amount) is reported apart and never taxed: booking
+// its whole proceeds as gain would invent a DARF.
 
 import { classifyEvent, type EventRow } from './investment-positions';
 import type { TaxBucket } from './investment-assets';
@@ -88,7 +92,11 @@ export function buildTradeLots(events: EventRow[]): TradeLot[] {
 		const lot = lotFromEvent(event);
 		if (lot) lots.push(lot);
 	}
-	return lots.sort((a, b) => a.date.localeCompare(b.date));
+	// Rows arrive in no meaningful order within a day; what was bought that day
+	// is available to be sold that day.
+	return lots.sort(
+		(a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind)
+	);
 }
 
 export interface RealizedSale {
@@ -98,6 +106,8 @@ export interface RealizedSale {
 	saleValue: number;
 	costBasis: number;
 	gain: number;
+	// Part of what was sold has no known cost, so `gain` means nothing.
+	missingCost: boolean;
 }
 
 export interface AssetCost {
@@ -110,18 +120,71 @@ export interface AssetCost {
 interface BasisState {
 	quantity: number;
 	totalCost: number;
+	// Holds units that arrived with no amount, until the position is emptied.
+	unknownCost: boolean;
 	sales: RealizedSale[];
 }
 
+// Order inside one day: the position is in place before it is sold, and an
+// amortization paid that day has already reduced the basis.
+const DAY_ORDER = { seed: 0, arrival: 1, buy: 2, amortization: 3, exit: 4 };
+
 interface BasisEvent {
 	date: string;
+	order: number;
 	apply: (state: BasisState) => void;
+}
+
+const QUANTITY_TOLERANCE = 1e-6;
+
+// Broker transfers: real quantity moves, B3 records no amount for it.
+function isUnpricedTransfer(event: EventRow): boolean {
+	return (
+		event.source !== 'b3_negociacao' &&
+		normalizeType(event.event_type) === 'transferencia' &&
+		!event.total_value &&
+		!event.unit_price
+	);
+}
+
+// Moving a position between the owner's own brokers writes a debit and a credit
+// on the same day. Together they change nothing, so the cost must survive them.
+function withoutInternalTransfers(events: EventRow[]): EventRow[] {
+	const netByDay = new Map<string, number>();
+	for (const event of events.filter(isUnpricedTransfer)) {
+		const signed =
+			(event.quantity ?? 0) * (event.direction === 'debit' ? -1 : 1);
+		netByDay.set(
+			event.event_date,
+			(netByDay.get(event.event_date) ?? 0) + signed
+		);
+	}
+	return events.filter(
+		(event) =>
+			!isUnpricedTransfer(event) ||
+			Math.abs(netByDay.get(event.event_date) ?? 0) > QUANTITY_TOLERANCE
+	);
+}
+
+// The manual cost describes the units a broker transfer moved without an
+// amount; counting both would double the quantity and halve the average.
+function basisMovements(events: EventRow[], hasManualCost: boolean) {
+	return hasManualCost
+		? events.filter((event) => !isUnpricedTransfer(event))
+		: withoutInternalTransfers(events);
+}
+
+function removeUnits(state: BasisState, quantity: number, cost: number) {
+	state.quantity -= quantity;
+	state.totalCost = Math.max(0, state.totalCost - cost);
+	if (state.quantity <= QUANTITY_TOLERANCE) state.unknownCost = false;
 }
 
 function applyTradeLot(assetId: string, lot: TradeLot, state: BasisState) {
 	if (lot.kind === 'buy') {
 		state.quantity += lot.quantity;
 		state.totalCost += lot.value;
+		if (lot.value <= 0) state.unknownCost = true;
 		return;
 	}
 	const sellQuantity = Math.min(lot.quantity, state.quantity);
@@ -133,10 +196,13 @@ function applyTradeLot(assetId: string, lot: TradeLot, state: BasisState) {
 		quantity: lot.quantity,
 		saleValue: lot.value,
 		costBasis,
-		gain: lot.value - costBasis
+		gain: lot.value - costBasis,
+		missingCost:
+			state.unknownCost ||
+			lot.value <= 0 ||
+			lot.quantity - state.quantity > QUANTITY_TOLERANCE
 	});
-	state.quantity -= sellQuantity;
-	state.totalCost -= costBasis;
+	removeUnits(state, sellQuantity, costBasis);
 }
 
 // Non-trade quantity changes (bonificação, desdobro, subscrição exercida...).
@@ -146,31 +212,39 @@ function applyCorporateAction(event: EventRow, state: BasisState) {
 	if (event.direction === 'credit') {
 		state.quantity += event.quantity!;
 		state.totalCost += event.total_value ?? 0;
+		if (isUnpricedTransfer(event)) state.unknownCost = true;
 		return;
 	}
 	const removed = Math.min(event.quantity!, state.quantity);
 	const averageCost = state.quantity > 0 ? state.totalCost / state.quantity : 0;
-	state.quantity -= removed;
-	state.totalCost = Math.max(0, state.totalCost - averageCost * removed);
+	removeUnits(state, removed, averageCost * removed);
+}
+
+// The manual cost, as the first event of the asset.
+function overrideSeed(asset: TaxAssetRow): BasisEvent | null {
+	const { override_quantity: quantity, override_total_cost: cost } = asset;
+	if (quantity === null || cost === null) return null;
+	return {
+		date: asset.override_date ?? '0000-01-01',
+		order: DAY_ORDER.seed,
+		apply: (state) => {
+			state.quantity += quantity;
+			state.totalCost += cost;
+		}
+	};
 }
 
 function collectBasisEvents(
 	asset: TaxAssetRow,
-	events: EventRow[]
+	allEvents: EventRow[]
 ): BasisEvent[] {
-	const basisEvents: BasisEvent[] = [];
-	if (asset.override_quantity !== null && asset.override_total_cost !== null) {
-		basisEvents.push({
-			date: asset.override_date ?? '0000-01-01',
-			apply: (state) => {
-				state.quantity += asset.override_quantity!;
-				state.totalCost += asset.override_total_cost!;
-			}
-		});
-	}
+	const seed = overrideSeed(asset);
+	const basisEvents: BasisEvent[] = seed ? [seed] : [];
+	const events = basisMovements(allEvents, seed !== null);
 	for (const lot of buildTradeLots(events)) {
 		basisEvents.push({
 			date: lot.date,
+			order: lot.kind === 'buy' ? DAY_ORDER.buy : DAY_ORDER.exit,
 			apply: (state) => applyTradeLot(asset.id, lot, state)
 		});
 	}
@@ -181,6 +255,7 @@ function collectBasisEvents(
 			// FII amortization: capital returned, quotas unchanged, basis drops.
 			basisEvents.push({
 				date: event.event_date,
+				order: DAY_ORDER.amortization,
 				apply: (state) => {
 					state.totalCost = Math.max(
 						0,
@@ -195,6 +270,8 @@ function collectBasisEvents(
 		) {
 			basisEvents.push({
 				date: event.event_date,
+				order:
+					event.direction === 'credit' ? DAY_ORDER.arrival : DAY_ORDER.exit,
 				apply: (state) => applyCorporateAction(event, state)
 			});
 		}
@@ -208,9 +285,14 @@ export function computeCostBasis(
 	asset: TaxAssetRow,
 	events: EventRow[]
 ): { cost: AssetCost; sales: RealizedSale[] } {
-	const state: BasisState = { quantity: 0, totalCost: 0, sales: [] };
+	const state: BasisState = {
+		quantity: 0,
+		totalCost: 0,
+		unknownCost: false,
+		sales: []
+	};
 	const basisEvents = collectBasisEvents(asset, events);
-	basisEvents.sort((a, b) => a.date.localeCompare(b.date));
+	basisEvents.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
 	for (const basisEvent of basisEvents) basisEvent.apply(state);
 	return {
 		cost: {
@@ -230,6 +312,7 @@ interface BucketMonth {
 	taxableGain: number;
 	tax: number;
 	exempt: boolean; // ações under the R$20k rule
+	salesWithoutCost: number; // sales left out of the gain (see RealizedSale)
 }
 
 interface TaxMonth {
@@ -245,6 +328,8 @@ export interface TaxReport {
 	months: TaxMonth[];
 	costs: AssetCost[];
 	carryforwardLosses: Record<ApuravelBucket, number>;
+	// Sales the report could not measure until their cost is informed.
+	salesWithoutCost: RealizedSale[];
 }
 
 type MonthSales = Map<string, { bucket: ApuravelBucket; sale: RealizedSale }[]>;
@@ -322,7 +407,12 @@ export function computeTaxReport(
 		});
 	}
 
-	return { months, costs, carryforwardLosses: losses };
+	const salesWithoutCost = [...salesByMonth.values()]
+		.flat()
+		.map(({ sale }) => sale)
+		.filter((sale) => sale.missingCost)
+		.sort((a, b) => a.date.localeCompare(b.date));
+	return { months, costs, carryforwardLosses: losses, salesWithoutCost };
 }
 
 function computeBucketMonth(
@@ -331,28 +421,34 @@ function computeBucketMonth(
 	losses: Record<ApuravelBucket, number>
 ): BucketMonth {
 	const grossSales = monthSales.reduce((sum, s) => sum + s.sale.saleValue, 0);
-	const gain = monthSales.reduce((sum, s) => sum + s.sale.gain, 0);
-	const exempt = bucket === 'acoes' && grossSales <= ACOES_EXEMPTION_LIMIT;
+	// Gross sales count every sale (the R$ 20 mil limit is on proceeds); the
+	// gain only those whose cost is known.
+	const measured = monthSales.filter((s) => !s.sale.missingCost);
+	const gain = measured.reduce((sum, s) => sum + s.sale.gain, 0);
+	const base = {
+		grossSales,
+		gain,
+		exempt: bucket === 'acoes' && grossSales <= ACOES_EXEMPTION_LIMIT,
+		salesWithoutCost: monthSales.length - measured.length
+	};
 
 	if (gain < 0) {
 		// Losses always accumulate, even in exempt months.
 		losses[bucket] += -gain;
-		return { grossSales, gain, lossOffset: 0, taxableGain: 0, tax: 0, exempt };
+		return { ...base, lossOffset: 0, taxableGain: 0, tax: 0 };
 	}
-	if (exempt) {
+	if (base.exempt) {
 		// Exempt gain: no tax, and prior losses are NOT consumed.
-		return { grossSales, gain, lossOffset: 0, taxableGain: 0, tax: 0, exempt };
+		return { ...base, lossOffset: 0, taxableGain: 0, tax: 0 };
 	}
 	const lossOffset = Math.min(losses[bucket], gain);
 	losses[bucket] -= lossOffset;
 	const taxableGain = gain - lossOffset;
 	return {
-		grossSales,
-		gain,
+		...base,
 		lossOffset,
 		taxableGain,
-		tax: taxableGain * BUCKET_RATES[bucket],
-		exempt
+		tax: taxableGain * BUCKET_RATES[bucket]
 	};
 }
 

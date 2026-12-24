@@ -2,11 +2,22 @@
 	import { fromAction } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import { dateBr } from '$lib/format';
 	import type { PageData, ActionData } from './$types';
 	import TextButton from '$lib/components/ui/TextButton.svelte';
 	import { SubmitState } from '$lib/submit-state.svelte';
 
-	let { data, form }: { data: PageData; form: ActionData } = $props();
+	// Only what this page's own load returns, so the showcase can render it.
+	type TaxData = Pick<
+		PageData,
+		| 'months'
+		| 'carryforward'
+		| 'costs'
+		| 'assets'
+		| 'salesWithoutCost'
+		| 'darfStatus'
+	>;
+	let { data, form }: { data: TaxData; form: ActionData } = $props();
 
 	const brl = new Intl.NumberFormat('pt-BR', {
 		style: 'currency',
@@ -56,6 +67,30 @@
 		</div>
 	{/if}
 
+	{#if data.salesWithoutCost.length > 0}
+		<div
+			class="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
+			role="status"
+		>
+			<p class="font-medium">
+				Vendas sem custo conhecido ficaram de fora do IR
+			</p>
+			<p class="mt-1 text-xs">
+				O imposto destes meses está incompleto. Informe quantidade e custo total
+				em “Custo inicial manual”, abaixo, ou importe as compras que faltam.
+			</p>
+			<ul class="mt-2 space-y-1 text-xs">
+				{#each data.salesWithoutCost as sale, index (index)}
+					<li>
+						{dateBr(sale.date)} · {sale.label} · {sale.quantity.toLocaleString(
+							'pt-BR'
+						)} un. · {brl.format(sale.saleValue)}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+
 	{#if data.months.length === 0}
 		<div
 			class="rounded-lg border border-gray-200 bg-surface p-8 text-center text-sm text-gray-500"
@@ -99,7 +134,10 @@
 											<span class="text-emerald-700"
 												>(isento — vendas ≤ R$ 20 mil)</span
 											>{/if}{#if detail.lossOffset > 0}
-											· compensou {brl.format(detail.lossOffset)} de prejuízo{/if}
+											· compensou {brl.format(detail.lossOffset)} de prejuízo{/if}{#if detail.salesWithoutCost > 0}
+											<span class="text-amber-800"
+												>· incompleto: {detail.salesWithoutCost} venda(s) sem custo</span
+											>{/if}
 									</div>
 								{/each}
 							</td>

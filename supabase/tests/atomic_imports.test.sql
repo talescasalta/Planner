@@ -70,6 +70,13 @@ BEGIN
   END IF;
   result := public.persist_bank_import(h,u,'test.csv','bank_account','Conta','2026-01',rows_json);
   IF result->'transaction_ids' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'Bank duplicate'; END IF;
+  -- Another spelling is the same account; another account is another purchase.
+  result := public.persist_bank_import(h,u,'test.csv','bank_account','CONTA','2026-01',rows_json);
+  IF result->'transaction_ids' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'Account case duplicate'; END IF;
+  result := public.persist_bank_import(h,u,'test.csv','bank_account','Outra conta','2026-01',rows_json);
+  IF jsonb_array_length(result->'transaction_ids') IS DISTINCT FROM 1001 THEN
+    RAISE EXCEPTION 'Other account was dropped';
+  END IF;
 END;
 $bank$;
 RESET ROLE;

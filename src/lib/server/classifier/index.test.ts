@@ -237,6 +237,47 @@ describe('classifyTransactions', () => {
 		);
 	});
 
+	it('keeps the owner already set when the rule does not name one', async () => {
+		mockedLoadActiveRules.mockResolvedValue([{ id: 'rule-a' }] as never);
+		mockedApplyRules.mockReturnValue({
+			category_id: 'category-a',
+			subcategory_id: null,
+			owner_profile_id: null,
+			confidence: 0.65,
+			reason_code: 'rule_description_contains'
+		});
+		const transactions = new QueryMock({
+			data: [
+				{
+					id: 'tx-a',
+					description: 'Mercado Central',
+					clean_description: null,
+					merchant: null,
+					amount: -50,
+					date: '2026-05-10',
+					household_id: 'household-a',
+					owner_profile_id: 'profile-a'
+				}
+			],
+			error: null
+		});
+
+		await classifyTransactions(
+			supabaseForQueries([
+				transactions,
+				new QueryMock({ data: [], error: null })
+			]),
+			'household-a',
+			['tx-a'],
+			'user-a'
+		);
+
+		expect(mockedRpc).toHaveBeenCalledWith(
+			'apply_transaction_classification_updates',
+			{ updates: [expect.objectContaining({ owner_profile_id: 'profile-a' })] }
+		);
+	});
+
 	it('fails instead of silently accepting a partial batch update', async () => {
 		mockedLoadActiveRules.mockResolvedValue([{}] as never);
 		mockedApplyRules.mockReturnValue({

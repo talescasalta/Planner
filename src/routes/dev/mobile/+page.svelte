@@ -31,6 +31,9 @@
 		newTransactionData
 	} from './forms-fixture';
 	import { transactionsData } from './transactions-fixture';
+	import { reviewData, taxesData } from './review-fixture';
+	import ReviewPage from '../../app/review/+page.svelte';
+	import TaxesPage from '../../app/investments/taxes/+page.svelte';
 	import {
 		categoriesData,
 		installmentsData,
@@ -50,7 +53,9 @@
 		'categories',
 		'rules',
 		'installments',
-		'transactions'
+		'transactions',
+		'review',
+		'taxes'
 	];
 	const NOTICE =
 		'Vitrine só visual (apenas em desenvolvimento): os formulários não devem ser enviados.';
@@ -83,6 +88,10 @@
 		<RulesPage data={rulesData} />
 	{:else if view === 'installments'}
 		<InstallmentsPage data={installmentsData} />
+	{:else if view === 'review'}
+		<ReviewPage data={reviewData} />
+	{:else if view === 'taxes'}
+		<TaxesPage data={taxesData} form={null} />
 	{:else if view === 'transactions'}
 		<TransactionsPage data={transactionsData} />
 	{:else if view === 'dashboard'}

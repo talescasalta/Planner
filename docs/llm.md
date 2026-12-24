@@ -46,6 +46,8 @@ Comece com um modelo barato. Se as sugestões errarem muito, teste um maior.
 
 ## Custos
 
+Se a IA falhar durante uma importação, as transações ficam salvas sem categoria. Abra **Revisar** e use **Classificar com IA** para tentar de novo (até 100 por vez).
+
 As transações vão para o modelo em lotes de 30, e cada chamada gera no máximo 500 tokens de resposta. Uma fatura típica, com 50 a 150 lançamentos, faz poucas chamadas. Com modelos da faixa do `gpt-4o-mini`, isso custa centavos por mês.
 
 A cada fatura, a conta cai, porque as regras aprendidas classificam os estabelecimentos conhecidos sem chamar a IA.

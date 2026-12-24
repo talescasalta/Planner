@@ -22,8 +22,7 @@ import { checkPersistentRateLimit } from '$lib/server/rate-limit';
 import {
 	LLM_RATE_LIMIT,
 	LLM_RATE_LIMIT_MESSAGE,
-	MAX_PDF_TEXT_CHARS,
-	MAX_PROMPT_TEXT_CHARS,
+	MAX_STATEMENT_TEXT_CHARS,
 	UPLOAD_TOO_LARGE_MESSAGE,
 	isIsoMonth,
 	uploadTooLarge
@@ -86,8 +85,11 @@ const MIN_PDF_TEXT_LENGTH = 100;
 const SCANNED_PDF_MESSAGE =
 	'O PDF enviado não contém texto selecionável (provavelmente é digitalizado). Envie um print da tela ou cole o conteúdo do extrato.';
 
-const PDF_TOO_LONG_NOTE =
-	'O PDF é muito longo: só o início foi lido. Envie o extrato em períodos menores para importar o restante.';
+const TOO_LONG_NOTE =
+	'O conteúdo é muito longo: só o início foi lido. Envie o extrato em períodos menores para importar o restante.';
+
+const PASTED_TOO_LARGE_MESSAGE =
+	'O texto colado é grande demais. Cole o extrato em períodos menores.';
 
 const UNREADABLE_PDF_MESSAGE =
 	'Não foi possível ler o PDF enviado. Verifique se o arquivo não está protegido por senha ou corrompido.';
@@ -129,6 +131,22 @@ function resolvedFromPreview(payload: PreviewPayload): ExtractedImportInput {
 // confirm step writes exactly what was reviewed. A missing, expired or foreign
 // token (page reloaded, rows too large for a token, another user or group)
 // falls back to extracting the upload again.
+async function resolveUnlessRefused(
+	formData: FormData,
+	referenceMonth: string
+) {
+	try {
+		return (
+			(await resolveImportInput(formData, referenceMonth)) ?? {
+				error: NO_IMPORT_INPUT_MESSAGE
+			}
+		);
+	} catch (error) {
+		if (error instanceof ImportRefusedError) return { error: error.message };
+		throw error;
+	}
+}
+
 async function resolveConfirmInput(
 	formData: FormData,
 	referenceMonth: string,
@@ -144,8 +162,8 @@ async function resolveConfirmInput(
 			: null;
 	const extracted = reviewed
 		? resolvedFromPreview(reviewed)
-		: await resolveImportInput(formData, referenceMonth);
-	if (!extracted) return { error: NO_IMPORT_INPUT_MESSAGE };
+		: await resolveUnlessRefused(formData, referenceMonth);
+	if ('error' in extracted) return extracted;
 	if (extracted.rows.length === 0) {
 		return { error: emptyImportRowsMessage(extracted) };
 	}
@@ -174,6 +192,27 @@ function pdfImportFailure(
 	};
 }
 
+// Statement text read by the LLM, from a PDF or pasted. What does not fit is
+// never dropped in silence: the preview says so and lowers its confidence.
+async function extractStatementText(
+	text: string,
+	sourceType: CsvSourceType,
+	referenceMonth: string
+) {
+	const oversized = text.length > MAX_STATEMENT_TEXT_CHARS;
+	const extraction = await extractRowsFromText(
+		oversized ? text.slice(0, MAX_STATEMENT_TEXT_CHARS) : text,
+		sourceType,
+		referenceMonth
+	);
+	if (!oversized) return extraction;
+	return {
+		rows: extraction.rows,
+		confidence: Math.min(extraction.confidence, 0.6),
+		notes: [extraction.notes, TOO_LONG_NOTE].filter(Boolean).join(' · ')
+	};
+}
+
 async function resolvePdfImport(
 	buffer: Buffer,
 	sourceType: CsvSourceType,
@@ -187,9 +226,8 @@ async function resolvePdfImport(
 	if (extracted.text.length < MIN_PDF_TEXT_LENGTH) {
 		return pdfImportFailure(sourceType, sourceName, SCANNED_PDF_MESSAGE);
 	}
-	const oversized = extracted.text.length > MAX_PDF_TEXT_CHARS;
-	const extraction = await extractRowsFromText(
-		oversized ? extracted.text.slice(0, MAX_PDF_TEXT_CHARS) : extracted.text,
+	const extraction = await extractStatementText(
+		extracted.text,
 		sourceType,
 		referenceMonth
 	);
@@ -197,12 +235,8 @@ async function resolvePdfImport(
 		rows: extraction.rows,
 		sourceType,
 		mappingSource: 'llm',
-		confidence: oversized
-			? Math.min(extraction.confidence, 0.6)
-			: extraction.confidence,
-		notes: [extraction.notes, oversized ? PDF_TOO_LONG_NOTE : undefined]
-			.filter(Boolean)
-			.join(' · '),
+		confidence: extraction.confidence,
+		notes: extraction.notes,
 		sourceName
 	};
 }
@@ -287,10 +321,7 @@ async function resolveImportInput(
 ): Promise<ExtractedImportInput | null> {
 	const sourceType = readSourceType(formData);
 	const file = formData.get('file') as File | null;
-	const pastedText = pastedImportText(formData)?.slice(
-		0,
-		MAX_PROMPT_TEXT_CHARS
-	);
+	const pastedText = pastedImportText(formData);
 
 	if (file && file.size > 0) {
 		if (uploadTooLarge(file))
@@ -300,6 +331,8 @@ async function resolveImportInput(
 
 	if (pastedText) {
 		const buffer = Buffer.from(pastedText, 'utf-8');
+		if (uploadTooLarge({ size: buffer.length }))
+			throw new ImportRefusedError(PASTED_TOO_LARGE_MESSAGE);
 		// Pasted CSVs (with recognizable headers) go through the regular column
 		// mapping; anything else (text copied from an app or site) goes to LLM
 		// extraction.
@@ -317,7 +350,7 @@ async function resolveImportInput(
 				};
 			}
 		}
-		const extraction = await extractRowsFromText(
+		const extraction = await extractStatementText(
 			pastedText,
 			sourceType,
 			referenceMonth
@@ -461,6 +494,10 @@ async function persistBankImport(
 	return bankImportResult.parse(data);
 }
 
+function droppedRowsMessage(dropped: number) {
+	return `Importação concluída, mas ${dropped} transação(ões) já existiam nesta conta e não foram gravadas. Se outra pessoa do grupo usa o mesmo nome de conta, importe com um nome diferente.`;
+}
+
 async function completeBankImport(
 	{
 		import_id: importId,
@@ -483,7 +520,7 @@ async function completeBankImport(
 		}
 	} catch (error) {
 		logInternalError('app/imports/classify', error);
-		return 'As transações foram importadas, mas a classificação automática falhou. Tente classificar novamente.';
+		return 'As transações foram importadas, mas a classificação automática falhou. Abra Revisar e use "Classificar com IA".';
 	}
 	await suggestTransferPairs(supabaseAdmin, householdId, insertedIds);
 	// A provider outage leaves reviewable rows saved. Keep the batch parsed
@@ -794,6 +831,11 @@ export const actions: Actions = {
 			);
 			if (errorMessage)
 				return fail(500, { success: false, message: errorMessage });
+			// The database also knows rows this user cannot read, such as another
+			// member's account under the same name. Say so instead of redirecting.
+			const dropped = plan.toInsert.length - persisted.transaction_ids.length;
+			if (dropped > 0)
+				return { success: true, message: droppedRowsMessage(dropped) };
 		} catch (error) {
 			return fail(500, {
 				success: false,

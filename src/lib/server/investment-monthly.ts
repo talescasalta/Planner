@@ -232,11 +232,12 @@ export function modifiedDietz(
 	endValue: number,
 	flows: DatedFlow[],
 	window: PeriodWindow
-): { gain: number; returnRate: number | null } {
+): { gain: number; returnRate: number | null; averageCapital: number } {
 	const netFlow = flows.reduce((sum, flow) => sum + flow.amount, 0);
 	const gain = endValue - startValue - netFlow;
 	const totalDays = daysBetween(window.start, window.end);
-	if (totalDays <= 0) return { gain, returnRate: null };
+	if (totalDays <= 0)
+		return { gain, returnRate: null, averageCapital: startValue };
 	let weighted = startValue;
 	for (const flow of flows) {
 		const remaining = daysBetween(flow.date, window.end) / totalDays;
@@ -244,7 +245,11 @@ export function modifiedDietz(
 	}
 	// A denominator at or below zero means the position was opened and closed
 	// inside the window; the gain in reais is still meaningful, the rate is not.
-	return { gain, returnRate: weighted > 0 ? gain / weighted : null };
+	return {
+		gain,
+		returnRate: weighted > 0 ? gain / weighted : null,
+		averageCapital: weighted
+	};
 }
 
 export interface AssetMonthReturn {
@@ -255,6 +260,9 @@ export interface AssetMonthReturn {
 	endValue: number;
 	netFlow: number;
 	gain: number;
+	// Capital invested on average over the period, each flow weighted by the
+	// days it stayed in: the denominator of the rate.
+	averageCapital: number;
 	returnRate: number | null;
 	percentOfCdi: number | null;
 	// Set when the asset has no usable opening price (bank-issued fixed income
@@ -505,6 +513,7 @@ export function assetMonthReturn(
 			endValue,
 			netFlow,
 			gain: 0,
+			averageCapital: 0,
 			returnRate: null,
 			percentOfCdi: null,
 			unpriced: !priced,
@@ -513,7 +522,7 @@ export function assetMonthReturn(
 		};
 	}
 
-	const { gain, returnRate } = modifiedDietz(
+	const { gain, returnRate, averageCapital } = modifiedDietz(
 		startValue,
 		endValue,
 		flows,
@@ -527,6 +536,7 @@ export function assetMonthReturn(
 		endValue,
 		netFlow,
 		gain,
+		averageCapital,
 		returnRate,
 		percentOfCdi: percentOfCdi(returnRate, cdiRate),
 		unpriced: false,
@@ -585,8 +595,9 @@ export function periodReturn(
 	const netFlow = priced.reduce((sum, a) => sum + a.netFlow, 0);
 	const gain = priced.reduce((sum, a) => sum + a.gain, 0);
 	// The portfolio rate uses the summed values rather than averaging the
-	// assets': a 30% gain on R$ 100 must not weigh like one on R$ 100k.
-	const denominator = startValue + netFlow / 2;
+	// assets': a 30% gain on R$ 100 must not weigh like one on R$ 100k. The
+	// capital is already weighted by the date of every flow.
+	const denominator = priced.reduce((sum, a) => sum + a.averageCapital, 0);
 	const returnRate = denominator > 0 ? gain / denominator : null;
 
 	return {

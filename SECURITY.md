@@ -75,7 +75,7 @@ Funções `SECURITY DEFINER` no schema `public` são expostas em `/rest/v1/rpc/*
 
 - Descrições, valores e datas de transações são enviados ao provedor configurado (OpenAI ou OpenRouter) para classificação. Use provedores/modelos com política de não-retenção e prefira contas com data training desativado.
 - A chave de LLM nunca vai ao browser; chamadas só em `src/lib/server/llm.ts`.
-- Todo ponto de entrada que dispara LLM (`/api/classify`, preview e confirmação de importação, insights do dashboard, leitura de print de fundos e da Wise, assistente de investimentos) passa por `checkPersistentRateLimit` com o mesmo orçamento por usuário (`LLM_RATE_LIMIT` em `src/lib/server/request-guards.ts`, 10 req/min) e limita o tamanho do texto/arquivo enviado. Endpoint novo com LLM segue o mesmo padrão.
+- Todo ponto de entrada que dispara LLM (`/api/classify`, preview e confirmação de importação, insights do dashboard, "Classificar com IA" em Revisar, leitura de print de fundos e da Wise, assistente de investimentos) passa por `checkPersistentRateLimit` com o mesmo orçamento por usuário (`LLM_RATE_LIMIT` em `src/lib/server/request-guards.ts`, 10 req/min) e limita o tamanho do texto/arquivo enviado. Endpoint novo com LLM segue o mesmo padrão.
 - Uploads passam por `uploadTooLarge` antes de qualquer parser (xlsx, PDF, imagem). Segredos de cron são comparados com `bearerMatches` (tempo constante). Mensagens de erro do Supabase ou do provedor de LLM vão para o log do servidor, nunca para o browser.
 
 ## Checklist de revisão para toda mudança

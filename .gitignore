@@ -4,6 +4,7 @@ node_modules
 .claude
 .kilo
 .playwright-mcp
+.codex-attachments
 .codex-dev-server*.log
 supabase/.temp
 
@@ -35,6 +36,10 @@ vite.config.ts.timestamp-*
 
 # Local financial exports
 *.csv
+*.xls
+*.xlsx
+*.pdf
+*.ofx
 !src/lib/server/data/gabarito-default.csv
 
 .vercel
